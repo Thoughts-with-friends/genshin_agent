@@ -7,5 +7,6 @@ pub mod executor;
 pub mod sendinput;
 pub mod controller;
 pub mod privacy;
+pub mod frame;
 pub mod backend;
 pub mod control;
