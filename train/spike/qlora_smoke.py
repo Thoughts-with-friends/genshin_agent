@@ -42,7 +42,9 @@ def build_example(processor, window, instruction: str = ""):
     user = {"role": "user", "content": [{"type": "image", "image": im} for im in window.images]
             + [{"type": "text", "text": instruction}]}
     full = [user, {"role": "assistant", "content": [{"type": "text", "text": window.target_action}]}]
-    kw = dict(tokenize=True, return_dict=True, return_tensors="pt")
+    # Native <think> is disabled: reasoning uses our own <|thought_start|> tokens (paper format),
+    # so the prompt always ends with an empty <think></think> and labels start at the action.
+    kw = dict(tokenize=True, return_dict=True, return_tensors="pt", enable_thinking=False)
     enc = processor.apply_chat_template(full, **kw)
     prompt = processor.apply_chat_template([user], add_generation_prompt=True, **kw)
     n = prompt["input_ids"].shape[1]

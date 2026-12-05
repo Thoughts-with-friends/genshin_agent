@@ -25,6 +25,7 @@ fn body_has_images_then_instruction_like_training() {
     assert!(content[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
     assert_eq!(content[2], serde_json::json!({"type": "text", "text": "open the chest"}));
     assert_eq!(b["temperature"], 0.0);
+    assert_eq!(b["chat_template_kwargs"]["enable_thinking"], false);
     assert_eq!(b["max_tokens"], 64);
 }
 

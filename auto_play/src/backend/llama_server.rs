@@ -26,6 +26,8 @@ pub fn build_body(req: &StepRequest) -> anyhow::Result<Value> {
         "messages": [{"role": "user", "content": content}],
         "temperature": 0.0,
         "max_tokens": req.max_tokens,
+        // Native <think> off: thoughts use <|thought_start|> tokens, as in training.
+        "chat_template_kwargs": {"enable_thinking": false},
     }))
 }
 

@@ -114,7 +114,8 @@ def main() -> None:
             content = [{"type": "image_url", "image_url": {"url": png_data_url(im)}} for im in w.images]
             content.append({"type": "text", "text": ""})
             body = {"messages": [{"role": "user", "content": content}],
-                    "temperature": 0, "max_tokens": 64}
+                    "temperature": 0, "max_tokens": 64,
+                    "chat_template_kwargs": {"enable_thinking": False}}
             t0 = time.perf_counter()
             text = srv.post("/v1/chat/completions", body)["choices"][0]["message"]["content"]
             latencies.append((time.perf_counter() - t0) * 1000)
