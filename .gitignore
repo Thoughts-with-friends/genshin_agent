@@ -1,0 +1,14 @@
+# Generated artifacts and local data
+checkpoints/
+docs/design
+data/
+outputs/
+spec/
+tools/llama.cpp/
+tools/llama.cpp-src/
+target/
+.venv/
+__pycache__/
+*.pyc
+.superpowers/
+.token-optimizer/
