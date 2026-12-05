@@ -5,7 +5,7 @@ no text (Lumine `DataProcessor` stage 1: image -> action), so the teacher
 prompt mirrors that exactly.
 
 Usage:
-    python -m train.distill.teacher --teacher lumine_7b --split train --limit 1000
+    python -m train.distill.teacher --teacher lumine_7b --fetch --split train --limit 1000
 
 Runs offline (not alongside the game): 7B in 4-bit needs about 5 GB VRAM;
 layers that do not fit are offloaded to CPU RAM.
@@ -44,18 +44,35 @@ def teacher_messages(frame: Image.Image, size: tuple[int, int] = (1280, 720)) ->
     return [{"role": "user", "content": [{"type": "image", "image": img}]}]
 
 
+def teacher_dir(name: str) -> Path:
+    """Local copy under data/models (kept on the project drive, not the HF cache)."""
+    return ROOT / "data" / "models" / name
+
+
+def fetch_teacher(name: str) -> Path:
+    """Downloads the pinned teacher snapshot into `teacher_dir(name)` (resumable)."""
+    from huggingface_hub import snapshot_download
+
+    spec = TEACHERS[name]
+    path = teacher_dir(name)
+    snapshot_download(spec.repo, revision=spec.revision, local_dir=path)
+    return path
+
+
 def load_teacher(name: str, gpu_gb: float):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
-    spec = TEACHERS[name]
+    path = teacher_dir(name)
+    if not (path / "config.json").exists():
+        raise FileNotFoundError(f"{path} missing; run with --fetch first")
     quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
                                bnb_4bit_compute_dtype=torch.bfloat16,
                                llm_int8_enable_fp32_cpu_offload=True)
     model = AutoModelForImageTextToText.from_pretrained(
-        spec.repo, revision=spec.revision, quantization_config=quant, device_map="auto",
+        path, quantization_config=quant, device_map="auto",
         max_memory={0: f"{gpu_gb}GiB", "cpu": "12GiB"}, torch_dtype=torch.bfloat16)
-    processor = AutoProcessor.from_pretrained(spec.repo, revision=spec.revision)
+    processor = AutoProcessor.from_pretrained(path)
     return model.eval(), processor
 
 
@@ -68,7 +85,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=1000)
     ap.add_argument("--gpu-gb", type=float, default=5.0)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--fetch", action="store_true", help="download the teacher first")
     args = ap.parse_args()
+    if args.fetch:
+        print(f"teacher at {fetch_teacher(args.teacher)}", flush=True)
 
     out = args.out or ROOT / "outputs" / "distill" / args.teacher / f"{args.split}.jsonl"
     store = LabelStore(out)
