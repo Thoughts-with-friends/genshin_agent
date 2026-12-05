@@ -5,3 +5,4 @@ pub mod executor;
 #[cfg(windows)]
 pub mod sendinput;
 pub mod controller;
+pub mod privacy;
