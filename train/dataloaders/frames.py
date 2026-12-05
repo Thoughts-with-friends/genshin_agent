@@ -16,6 +16,7 @@ class Window:
     frame_indices: tuple[int, ...]
     images: tuple[Image.Image, ...]  # empty when decode=False
     target_action: str  # action of the last frame
+    actions: tuple[str, ...] = ()  # action of every frame, oldest first
 
 
 def _shards(data_dir: Path, split: str) -> list[Path]:
@@ -58,7 +59,8 @@ def iter_windows(
                     if decode
                     else ()
                 )
-                yield Window(sess, tuple(f for f, _, _ in buf), images, buf[-1][2])
+                yield Window(sess, tuple(f for f, _, _ in buf), images, buf[-1][2],
+                             tuple(a for _, _, a in buf))
                 count += 1
 
                 if count >= limit:

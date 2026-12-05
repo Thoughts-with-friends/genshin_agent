@@ -27,3 +27,8 @@ def test_window_never_spans_sessions():
         assert list(w.frame_indices) == list(range(w.frame_indices[0], w.frame_indices[0] + 8))
         sessions.setdefault(w.session, []).append(w.frame_indices)
     assert len(sessions) >= 2
+
+
+def test_window_carries_every_frame_action():
+    for w in iter_windows(DATA, "validation", n_frames=3, limit=5, decode=False):
+        assert len(w.actions) == 3 and w.actions[-1] == w.target_action
