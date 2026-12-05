@@ -1,0 +1,8 @@
+# Machine-specific settings. Copy to `local.toml` (git-ignored) and edit.
+# Never commit local.toml: it may contain personal paths or secrets.
+
+[paths]
+# Folder containing data/{train,validation}-*.parquet of koboshchan/genshinPlayData2.
+dataset_dir = "X:/path/to/datasets/genshinPlayData2"
+# Teacher models and the Hugging Face cache (HF_HOME = <models_dir>/hf).
+models_dir = "X:/path/to/models"

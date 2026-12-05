@@ -6,7 +6,7 @@ from pathlib import Path
 from train.dataloaders.frames import iter_windows
 from train.utils.action import parse_action
 
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", Path(__file__).resolve().parents[3] / "Lumine" / "lumine-data"))
+from train.paths import DATA_DIR as DATA  # noqa: E402
 
 
 def test_windows_consecutive_same_session():

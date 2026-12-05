@@ -6,7 +6,7 @@ from pathlib import Path
 from train.dataloaders.dataset import ActionWindows
 from train.distill.labels import LabelStore
 
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", Path(__file__).resolve().parents[3] / "Lumine" / "lumine-data"))
+from train.paths import DATA_DIR as DATA  # noqa: E402
 GOOD = "<|action_start|>0 0 0 ; W ; W ; W ; W ; W ; W<|action_end|>"
 
 

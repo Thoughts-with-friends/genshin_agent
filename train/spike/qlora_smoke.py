@@ -15,7 +15,7 @@ from train.dataloaders.frames import iter_windows
 from train.models.action_tokens import add_action_tokens
 from train.models.registry import load_for_training
 
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", "../Lumine/lumine-data"))
+from train.paths import DATA_DIR as DATA  # noqa: E402
 EXCLUDE = ("vision", "visual", "projector", "multi_modal", "mm_", "lm_head", "merger", "patch")
 
 

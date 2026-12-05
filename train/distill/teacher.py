@@ -21,7 +21,7 @@ from PIL import Image
 from train.dataloaders.frames import iter_windows
 from train.distill.labels import LabelStore
 
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", "../Lumine/lumine-data"))
+from train.paths import DATA_DIR as DATA, MODELS_DIR  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -45,8 +45,8 @@ def teacher_messages(frame: Image.Image, size: tuple[int, int] = (1280, 720)) ->
 
 
 def teacher_dir(name: str) -> Path:
-    """Local copy under data/models (kept on the project drive, not the HF cache)."""
-    return ROOT / "data" / "models" / name
+    """Local copy under train.paths.MODELS_DIR (off the system drive)."""
+    return MODELS_DIR / name
 
 
 def fetch_teacher(name: str) -> Path:

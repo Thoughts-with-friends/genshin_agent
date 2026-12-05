@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader
 
 from train.dataloaders.dataset import ActionWindows, encode
 
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", "../Lumine/lumine-data"))
+from train.paths import DATA_DIR as DATA  # noqa: E402
 
 
 class ActionDataModule(L.LightningDataModule):

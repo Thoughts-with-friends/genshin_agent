@@ -59,8 +59,13 @@ def iter_windows(
                     if decode
                     else ()
                 )
-                yield Window(sess, tuple(f for f, _, _ in buf), images, buf[-1][2],
-                             tuple(a for _, _, a in buf))
+                yield Window(
+                    sess,
+                    tuple(f for f, _, _ in buf),
+                    images,
+                    buf[-1][2],
+                    tuple(a for _, _, a in buf),
+                )
                 count += 1
 
                 if count >= limit:

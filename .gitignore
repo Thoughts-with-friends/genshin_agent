@@ -12,3 +12,7 @@ __pycache__/
 *.pyc
 .superpowers/
 .token-optimizer/
+
+# Machine-specific settings / secrets
+local.toml
+*.local.toml

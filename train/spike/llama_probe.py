@@ -23,7 +23,7 @@ from train.utils.action import parse_action
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "tools" / "llama.cpp" / "llama-server.exe"
-DATA = Path(os.environ.get("GENSHIN_DATA_DIR", ROOT.parent / "Lumine" / "lumine-data"))
+from train.paths import DATA_DIR as DATA  # noqa: E402
 
 
 class LlamaServer:
