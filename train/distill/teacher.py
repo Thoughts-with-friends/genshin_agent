@@ -33,7 +33,8 @@ class TeacherSpec:
 
 
 TEACHERS = {
-    "lumine_7b": TeacherSpec("koboshchan/Lumine-Agent-Pretrain-VL-7B", None, (1280, 720)),
+    "lumine_7b": TeacherSpec("koboshchan/Lumine-Agent-Pretrain-VL-7B",
+                              "f5eb71bddbe627f0b2b7f7edc310c91ce87bdcce", (1280, 720)),
 }
 
 
