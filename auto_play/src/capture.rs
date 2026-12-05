@@ -1,7 +1,9 @@
-//! Game window lookup and screen capture of its client area (GDI `BitBlt`).
+//! Game window lookup and capture of its client area.
 //!
-//! Capture copies from the screen, so the game must be visible and in the
-//! foreground (borderless/windowed); callers stop the agent on focus loss anyway.
+//! Two GDI paths:
+//! - [`GameWindow::capture`]: `PrintWindow(PW_RENDERFULLCONTENT)`, works while the
+//!   window is covered by other windows (not while minimized).
+//! - [`capture_screen`]: `BitBlt` from the screen; the region must be visible.
 
 use image::RgbImage;
 
@@ -15,7 +17,7 @@ pub fn bgra_to_rgb(buf: &[u8], width: u32, height: u32) -> Option<RgbImage> {
 }
 
 #[cfg(windows)]
-pub use win::{GameWindow, capture_screen};
+pub use win::{GameWindow, capture_screen, enable_dpi_awareness};
 
 #[cfg(windows)]
 mod win {
@@ -24,13 +26,25 @@ mod win {
     use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
         BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect, GetForegroundWindow};
+    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetClientRect, GetForegroundWindow, IsIconic, PW_RENDERFULLCONTENT,
+    };
     use windows::core::{HSTRING, PCWSTR};
 
     use super::bgra_to_rgb;
     use crate::input::ClientRect;
+
+    /// Makes this process per-monitor DPI aware so window rects and screen
+    /// copies use physical pixels. Call once at startup, before any capture;
+    /// without it a 125% display scale yields an 80% crop of the game.
+    pub fn enable_dpi_awareness() {
+        use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+        // SAFETY: process-wide setting; an error only means it was already set.
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    }
 
     /// A top-level window found by its exact title.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +58,13 @@ mod win {
                 .ok()
                 .filter(|h| !h.is_invalid())
                 .map(Self)
+        }
+
+        /// Asks Windows to bring the window to the front; returns whether it now has focus.
+        pub fn activate(self) -> bool {
+            // SAFETY: plain calls on a window handle; failure is reported via the return value.
+            let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.0) };
+            self.is_foreground()
         }
 
         /// Whether this window has keyboard focus.
@@ -69,19 +90,42 @@ mod win {
             }
             Ok(ClientRect { left: origin.x, top: origin.y, width: r.right - r.left, height: r.bottom - r.top })
         }
+
+        /// Renders the client area even when other windows cover it.
+        ///
+        /// # Errors
+        /// Fails when minimized, closed, or on any GDI error.
+        pub fn capture(self) -> anyhow::Result<RgbImage> {
+            // SAFETY: plain query on a window handle.
+            if unsafe { IsIconic(self.0) }.as_bool() {
+                bail!("game window is minimized");
+            }
+            let r = self.client_rect()?;
+            let flags = PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT);
+            // SAFETY: `mem` is a valid memory DC with a selected bitmap of the client size.
+            grab(r.width, r.height, |mem, _| unsafe { PrintWindow(self.0, mem, flags) }.as_bool().then_some(()).context("PrintWindow"))
+        }
     }
 
-    /// Copies a screen region into an RGB image.
+    /// Copies a visible screen region into an RGB image.
     ///
     /// # Errors
     /// Fails on an empty region or any GDI error.
     pub fn capture_screen(rect: ClientRect) -> anyhow::Result<RgbImage> {
-        let (w, h) = (rect.width, rect.height);
+        grab(rect.width, rect.height, |mem, screen| {
+            // SAFETY: both DCs are valid for the duration of the call.
+            unsafe { BitBlt(mem, 0, 0, rect.width, rect.height, Some(screen), rect.left, rect.top, SRCCOPY) }
+                .context("BitBlt")
+        })
+    }
+
+    /// Creates a `w`x`h` bitmap in a memory DC, lets `draw(mem, screen)` fill it, and reads it back.
+    fn grab(w: i32, h: i32, draw: impl FnOnce(HDC, HDC) -> anyhow::Result<()>) -> anyhow::Result<RgbImage> {
         if w <= 0 || h <= 0 {
             bail!("empty capture region {w}x{h}");
         }
         // SAFETY: every handle created here is released below on all paths
-        // after creation; buffers are sized exactly for a 32-bit top-down DIB.
+        // after creation; the buffer is sized exactly for a 32-bit top-down DIB.
         unsafe {
             let screen = GetDC(None);
             if screen.is_invalid() {
@@ -90,7 +134,8 @@ mod win {
             let mem = CreateCompatibleDC(Some(screen));
             let bmp = CreateCompatibleBitmap(screen, w, h);
             let old = SelectObject(mem, HGDIOBJ(bmp.0));
-            let blit = BitBlt(mem, 0, 0, w, h, Some(screen), rect.left, rect.top, SRCCOPY);
+            let drawn = draw(mem, screen);
+            SelectObject(mem, old);
             let mut info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -104,12 +149,11 @@ mod win {
                 ..Default::default()
             };
             let mut buf = vec![0u8; (w as usize) * (h as usize) * 4];
-            SelectObject(mem, old);
             let lines = GetDIBits(mem, bmp, 0, h as u32, Some(buf.as_mut_ptr().cast()), &raw mut info, DIB_RGB_COLORS);
             let _ = DeleteObject(HGDIOBJ(bmp.0));
             let _ = DeleteDC(mem);
             ReleaseDC(None, screen);
-            blit.context("BitBlt")?;
+            drawn?;
             if lines != h {
                 bail!("GetDIBits copied {lines} of {h} lines");
             }
