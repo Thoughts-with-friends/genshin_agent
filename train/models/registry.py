@@ -1,5 +1,11 @@
 """Model registry: base VLMs that can be fine-tuned and exported to GGUF."""
 
+import os
+
+# Hub kernels are fetched over the network at first forward; rate limits (HTTP 429) abort
+# training and make runs non-reproducible. Use the built-in PyTorch paths instead.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 from dataclasses import dataclass
 
 
