@@ -4,3 +4,4 @@ pub mod input;
 pub mod executor;
 #[cfg(windows)]
 pub mod sendinput;
+pub mod controller;

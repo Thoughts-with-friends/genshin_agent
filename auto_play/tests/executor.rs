@@ -13,7 +13,7 @@ impl Clock for FakeClock {
 }
 
 #[derive(Default)]
-struct Rec { sent: Vec<InputEvent>, stop_after: Option<usize> }
+struct Rec { sent: Vec<InputEvent> }
 impl InputSink for Rec {
     fn send(&mut self, e: InputEvent) -> anyhow::Result<()> { self.sent.push(e); Ok(()) }
 }
