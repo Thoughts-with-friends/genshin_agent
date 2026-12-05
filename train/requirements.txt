@@ -13,6 +13,11 @@ numpy>=1.26
 # Development only.
 pytest>=8
 
+# Trainer (LightningCLI, SoundStorm style).
+lightning>=2.5
+jsonargparse[signatures]>=4.40
+pyyaml>=6
+
 # Remote-code / kernel deps found during Phase 0 (LFM3-VL on Windows).
 torchvision
 triton-windows; sys_platform == "win32"

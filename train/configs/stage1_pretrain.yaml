@@ -1,0 +1,40 @@
+# Stage 1: image history -> action (genshinPlayData2), optional distillation
+# from the Lumine 7B teacher (labels from `python -m train.distill.teacher`).
+# Sized for a 6 GB GPU: QLoRA, batch 1, N=2 frames (Phase 0 latency result).
+seed_everything: 0
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-true
+  max_steps: 20000
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  val_check_interval: 2000
+  limit_val_batches: 200
+  log_every_n_steps: 10
+  enable_checkpointing: false
+  default_root_dir: outputs/train_runs
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: outputs/train_runs
+      name: stage1
+  callbacks:
+    - class_path: train.train.AdapterCheckpoint
+      init_args:
+        every_n_steps: 500
+
+model:
+  model_name: lfm3_vl
+  lora_r: 16
+  lora_alpha: 32
+  lr: 2.0e-5
+  resume_adapter: null
+
+data:
+  n_frames: 2
+  train_limit: 200000
+  val_limit: 200
+  teacher_labels: null # e.g. outputs/distill/lumine_7b/train.jsonl
+  teacher_ratio: 0.0 # e.g. 0.3 to train 30% of labelled frames on teacher actions
