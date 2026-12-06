@@ -11,6 +11,7 @@ Only LoRA adapters are checkpointed (the 4-bit base is reloaded from the hub):
 ends training after the current batch and saves `<run>/interrupted/`. Each folder is a valid `--run` for train.export.merge_lora.
 """
 
+import sys
 from pathlib import Path
 
 import lightning as L
@@ -42,6 +43,10 @@ class AdapterCheckpoint(L.Callback):
             self.stopped = trainer.should_stop = True
 
     def on_train_end(self, trainer, module):
+        import torch
+
+        if torch.cuda.is_available():
+            print(f"peak VRAM {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB", flush=True)
         module.save_adapter(self._dir(trainer) / ("interrupted" if self.stopped else "final"))
 
     def on_exception(self, trainer, module, exception):
@@ -50,6 +55,9 @@ class AdapterCheckpoint(L.Callback):
 
 
 def main() -> None:
+    # The rich progress bar writes "•"; a cp932/cp1252 Windows console would crash at teardown.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     LightningCLI(ActionModule, ActionDataModule, save_config_kwargs={"overwrite": True})
 
 

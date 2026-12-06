@@ -46,6 +46,19 @@ class LabelStore:
         return valid
 
 
+def normalize_teacher_output(text: str) -> str:
+    """Repairs the Lumine pretrain checkpoint's most common slip.
+
+    It often opens the action with `<|action_end|>` instead of `<|action_start|>`
+    (18 of 20 frames in a trial) while the rest of the string is well formed.
+    Only that leading token is replaced; anything else is left for the parser.
+    """
+    text = text.strip()
+    if text.startswith("<|action_end|>") and text.count("<|action_end|>") == 2:
+        return "<|action_start|>" + text[len("<|action_end|>"):]
+    return text
+
+
 def mix_target(store: LabelStore, session: str, frame_index: int, ground_truth: str, ratio: float) -> str:
     """Chooses the teacher label for a stable `ratio` share of frames, else ground truth.
 

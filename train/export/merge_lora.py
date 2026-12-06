@@ -7,8 +7,8 @@ import argparse
 import json
 from pathlib import Path
 
-from train.models.action_tokens import add_action_tokens
-from train.models.registry import load_for_training
+from train.models.action_tokens import setup_action_tokens
+from train.models.registry import MODELS, load_for_training
 
 
 def main() -> None:
@@ -21,9 +21,11 @@ def main() -> None:
     from peft import PeftModel
     from transformers import AutoProcessor
 
+    if not MODELS[args.model].exportable:
+        raise SystemExit(f"{args.model} is not exportable (merging needs the bf16 base in RAM)")
     model, _ = load_for_training(args.model, load_in_4bit=False)
-    processor = AutoProcessor.from_pretrained(args.run / "processor", trust_remote_code=True)
-    ids = add_action_tokens(processor, model)  # idempotent on the saved tokenizer: same ids
+    processor = AutoProcessor.from_pretrained(args.run / "processor", trust_remote_code=MODELS[args.model].trust_remote_code)
+    ids = setup_action_tokens(args.model, processor, model)  # idempotent on the saved tokenizer: same ids
     expected = json.loads((args.run / "smoke.json").read_text())["action_token_ids"]
     if ids != expected:
         raise RuntimeError(f"action token ids differ from training run: {ids} vs {expected}")

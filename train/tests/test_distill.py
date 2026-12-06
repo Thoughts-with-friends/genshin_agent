@@ -40,3 +40,13 @@ def test_mix_target_is_deterministic_and_respects_ratio(tmp_path: Path):
     assert mix_target(store, "s", 2, gt, ratio=1.0) == gt  # no label -> ground truth
     picks = {mix_target(store, "s", 1, gt, ratio=0.5) for _ in range(5)}
     assert len(picks) == 1
+
+
+def test_normalize_teacher_output():
+    from train.distill.labels import normalize_teacher_output
+
+    fixed = normalize_teacher_output("<|action_end|>0 0 0 ;  ;  ;  ;  ;  ; <|action_end|>")
+    assert fixed == "<|action_start|>0 0 0 ;  ;  ;  ;  ;  ; <|action_end|>"
+    ok = "<|action_start|>1 2 0 ; W ; W ; W ; W ; W ; W<|action_end|>"
+    assert normalize_teacher_output(ok) == ok
+    assert normalize_teacher_output("<|action_end|>junk") == "<|action_end|>junk"

@@ -34,6 +34,8 @@ def main() -> None:
     from transformers import AutoTokenizer
 
     spec = MODELS[args.model]
+    if not spec.exportable:
+        raise SystemExit(f"{args.model} is not exportable to GGUF (see train/models/registry.py)")
     out = ROOT / "checkpoints" / args.name
     out.mkdir(parents=True, exist_ok=True)
     full = out / "model-bf16.gguf"

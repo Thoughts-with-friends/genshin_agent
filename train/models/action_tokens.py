@@ -73,3 +73,26 @@ def add_action_tokens(processor, model) -> dict[str, int]:
                     w_out.weight[i].copy_(mean_out[t].to(w_out.weight.dtype))
 
     return ids
+
+
+def existing_action_token_ids(tokenizer) -> dict[str, int]:
+    """Action tokens that are already single tokens, for models trained on the action format.
+
+    Lumine's tokenizer has `<|action_start|>` etc. as added tokens and spells the
+    rest (`LB`, `Caps`, ...) with ordinary sub-words; nothing is added or resized.
+    """
+    out = {}
+    for t in ACTION_TOKENS:
+        ids = tokenizer.encode(t, add_special_tokens=False)
+        if len(ids) == 1:
+            out[t] = ids[0]
+    return out
+
+
+def setup_action_tokens(name: str, processor, model) -> dict[str, int]:
+    """Registers the action tokens if the registry model needs them; returns token -> id."""
+    from train.models.registry import MODELS
+
+    if MODELS[name].add_tokens:
+        return add_action_tokens(processor, model)
+    return existing_action_token_ids(processor.tokenizer)

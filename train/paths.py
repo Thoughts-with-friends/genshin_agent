@@ -35,3 +35,7 @@ MODELS_DIR = _pick("GENSHIN_MODELS_DIR", "models_dir", ROOT / "data" / "models")
 os.environ.setdefault("HF_HOME", str(MODELS_DIR / "hf"))
 os.environ.setdefault("TORCH_HOME", str(MODELS_DIR / "torch"))
 os.environ.setdefault("TRITON_CACHE_DIR", str(MODELS_DIR / "triton"))
+# transformers kernelizes models at load time with kernels fetched from the Hub (use_kernels
+# defaults to on). That fails offline and rate limits (HTTP 429) make runs non-reproducible,
+# so use the built-in PyTorch paths. Entry points import this module before transformers.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")

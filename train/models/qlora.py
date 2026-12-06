@@ -7,8 +7,8 @@ PEFT `trainable_token_indices`.
 
 import torch
 
-from train.models.action_tokens import add_action_tokens
-from train.models.registry import load_for_training
+from train.models.action_tokens import setup_action_tokens
+from train.models.registry import MODELS, load_for_training
 
 EXCLUDE = ("vision", "visual", "projector", "multi_modal", "mm_", "lm_head", "merger", "patch")
 
@@ -34,7 +34,7 @@ def prepare_qlora(name: str, r: int = 16, alpha: int = 32, adapter: str | None =
     from peft import LoraConfig, PeftModel, get_peft_model
 
     model, processor = load_for_training(name, load_in_4bit=True)
-    ids = add_action_tokens(processor, model)
+    ids = setup_action_tokens(name, processor, model)
     # transformers' enable_input_require_grads() also hooks vision embeddings, whose outputs
     # can be integer tensors (LFM3), so hook only the text input embeddings.
     model.get_input_embeddings().register_forward_hook(
@@ -45,10 +45,12 @@ def prepare_qlora(name: str, r: int = 16, alpha: int = 32, adapter: str | None =
     if adapter:
         model = PeftModel.from_pretrained(model, adapter, is_trainable=True)
     else:
+        # New token rows are trained; models that already know the tokens keep their embeddings.
+        extra = ({"trainable_token_indices": {embedding_name(model).split(".")[-1]: sorted(ids.values())}}
+                 if MODELS[name].add_tokens else {})
         config = LoraConfig(
             r=r, lora_alpha=alpha, lora_dropout=0.0,
-            target_modules=language_linear_names(model),
-            trainable_token_indices={embedding_name(model).split(".")[-1]: sorted(ids.values())},
+            target_modules=language_linear_names(model), **extra,
         )
         model = get_peft_model(model, config)
     return model, processor, ids

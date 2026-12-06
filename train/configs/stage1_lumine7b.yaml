@@ -1,0 +1,41 @@
+# Stage 1 continued on the Lumine 7B pretrain (Qwen2-VL-7B) to make a better teacher.
+# The tuned adapter labels frames with `python -m train.distill.teacher --adapter <run>/final`;
+# it is not exported to GGUF (too large to run next to the game).
+# Sized for a 6 GB GPU with the game closed: 4-bit incl. lm_head, embedding in CPU RAM, N=1.
+seed_everything: 0
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-true
+  max_steps: 5000
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  val_check_interval: 2000
+  limit_val_batches: 200
+  log_every_n_steps: 10
+  enable_checkpointing: false
+  default_root_dir: outputs/train_runs
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: outputs/train_runs
+      name: stage1_lumine7b
+  callbacks:
+    - class_path: train.train.AdapterCheckpoint
+      init_args:
+        every_n_steps: 500
+
+model:
+  model_name: lumine_7b
+  lora_r: 16
+  lora_alpha: 32
+  lr: 1.0e-5
+  resume_adapter: null
+
+data:
+  n_frames: 1
+  train_limit: 40000
+  val_limit: 200
+  teacher_labels: null
+  teacher_ratio: 0.0

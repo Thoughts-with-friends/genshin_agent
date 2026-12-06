@@ -11,8 +11,8 @@ down to run **next to the game on a 6 GB laptop GPU**.
 - `auto_play/` (Rust): runs the exported model through `llama-server`, captures
   the game window and sends inputs.
 
-> **Status: work in progress.** The training pipeline and the Rust runtime
-> library are implemented and tested. The egui app, the Web UI and the
+> **Status: work in progress.** The training pipeline, the Web UI and the Rust
+> runtime library are implemented and tested. The egui app and the
 > instruction/reasoning stages (2 and 3) are not done yet. See
 > [Roadmap](#roadmap).
 
@@ -109,12 +109,16 @@ into your `dataset_dir`. It must contain `data/train-*.parquet` and
 | ----------- | ------------------------------------------------------------------------------------------------------- | --------------------- |
 | `lfm3_vl`   | [LiquidAI/LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B)                                       | default student       |
 | `qwen3_5`   | [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B)                                           | lighter student       |
-| `lumine_7b` | [koboshchan/Lumine-Agent-Pretrain-VL-7B](https://huggingface.co/koboshchan/Lumine-Agent-Pretrain-VL-7B) | teacher (labels only) |
+| `lumine_7b` | [koboshchan/Lumine-Agent-Pretrain-VL-7B](https://huggingface.co/koboshchan/Lumine-Agent-Pretrain-VL-7B) | teacher; can be tuned, not exported |
 
 - The registry is in `train/models/registry.py`; add an entry to support
   another model.
 - Fifteen action tokens are added to every student and initialised from their
-  sub-word embeddings.
+  sub-word embeddings. `lumine_7b` was already trained on the action format, so
+  its tokenizer is left unchanged.
+- `lumine_7b` loads from `<models_dir>/lumine_7b` when that folder exists. It is
+  loaded in 4-bit with `lm_head` quantized as well and the input embedding kept
+  in CPU RAM, so the whole 7B fits on a 6 GB GPU without CPU offload.
 - LFM3 is licensed under `lfm1.0`, so check its terms before redistributing
   weights. Qwen3.5 is Apache-2.0 and the Lumine 7B model is MIT.
 
@@ -165,8 +169,22 @@ a mix of the teacher's labels and the dataset's labels.
 
 - Teacher outputs that do not parse as an action are stored but never used for
   training.
-- The teacher is used for inference only. It is not fine-tuned, because a 7B
-  model with images does not fit in 6 GB of VRAM.
+- The teacher can itself be tuned on the dataset to label better (see below).
+
+### Tune the Lumine 7B teacher (optional)
+
+The 7B is tuned with the same trainer, continuing from its pretrain weights.
+Close the game first: it needs the whole 6 GB GPU.
+
+```powershell
+.venv/Scripts/python -m train.train fit -c train/configs/stage1_lumine7b.yaml
+# Label with the tuned teacher; it uses the prompt it was trained on (history, 640x360)
+.venv/Scripts/python -m train.distill.teacher --adapter outputs/train_runs/stage1_lumine7b/version_0/final --split train --limit 1000
+```
+
+- Labels go to `outputs/distill/lumine_7b-<run>-<version>-<folder>/`.
+- The tuned 7B is not exported to GGUF. It is too large to run next to the
+  game, and merging needs about 16 GB of RAM. Use it as a teacher only.
 
 ### Export to `checkpoints/`
 
@@ -191,6 +209,30 @@ The probe checks four things:
 - p50 and p95 latency;
 - the action parse rate;
 - GPU memory use.
+
+## Web UI
+
+```powershell
+.venv/Scripts/python -m train.web_ui.server   # http://127.0.0.1:7860
+```
+
+- **Datasets:** row counts, frame browser with the action drawn on the frame,
+  teacher labels side by side, dataset download.
+- **Distill:** label frames with the original or a tuned teacher, split
+  teacher weights into 2 GB shards.
+- **Train:** pick, edit, validate (`--print_config`) and save configs, start
+  or resume training, loss and accuracy charts.
+- **Export:** merge, GGUF conversion and quantization into `checkpoints/`.
+- **Jobs:** live logs. *Interrupt* saves the adapter to `interrupted/` and
+  exits; *Force quit* kills the process tree.
+
+Notes:
+
+- The server listens on 127.0.0.1 only and runs one GPU job at a time.
+- Configs edited in the UI are saved to `outputs/web_ui/configs/`, not to
+  `train/configs/`, because they may contain machine paths.
+- English by default; switch to Japanese at the top right
+  (`train/web_ui/static/translations/`).
 
 ## auto_play (Rust)
 
@@ -238,6 +280,7 @@ train/            Python training package
   spike/          Phase 0 smoke training and llama-server probe
   tools/          fixture generator, safetensors resharder
   utils/          action format, prompt rendering
+  web_ui/         local Web UI (stdlib server, plain JS)
   paths.py        storage locations (reads local.toml)
 tools/            llama.cpp fetch script and pinned version
 checkpoints/      exported models (git-ignored)
@@ -260,7 +303,8 @@ Some Python tests read the real dataset from `dataset_dir`.
 - [x] Training pipeline (LightningCLI, adapter checkpoints, resume) and Lumine 7B distillation
 - [ ] Stage 1 full training run and offline evaluation
 - [ ] egui app (model picker, modes, preview, dry run, recording)
-- [ ] Web UI for datasets, annotation, training and export
+- [x] Web UI for datasets, distillation, training and export
+- [ ] Web UI annotation (stage 2 and 3 data)
 - [ ] Stage 2 instruction following, stage 3 hybrid thinking
 
 **Phase 0 result:**
