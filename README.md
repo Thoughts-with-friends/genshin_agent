@@ -154,9 +154,11 @@ uv pip install --python .venv-collect/Scripts/python.exe -r train/reqs_to_collec
 
 - Fixed masks are applied before a frame is written. They come from
   `spec/privacy_masks.toml` if you created it, otherwise from the bundled
-  `train/collect/default_masks.toml` (the UID at the bottom right). Recording
-  refuses to start without masks. The default positions are a draft, so check
-  them on your own frames and add regions in the UI if needed.
+  `train/collect/default_masks.toml` (the UID at the bottom right). A mask
+  file with no `[[mask]]` entries is allowed: frames are then saved unmasked,
+  for example when no ID or name is shown on screen. The default positions are
+  a draft, so check them on your own frames and add regions in the UI if
+  needed.
 - Nothing is recorded while another window is in front, so typing in other
   apps never reaches the files.
 - Frames are dropped while the in-game chat is open. Enter opens it; Enter or

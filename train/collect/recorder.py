@@ -116,9 +116,8 @@ def main() -> None:
     if args.masks is None:
         local = ROOT / "spec" / "privacy_masks.toml"
         args.masks = local if local.exists() else Path(__file__).with_name("default_masks.toml")
-    masks = load_masks(args.masks)  # refuse to record without the fixed masks
-    if not masks:
-        raise SystemExit(f"no masks in {args.masks}: refusing to record")
+    masks = load_masks(args.masks)  # an empty list is fine: nothing private on screen
+    print(f"privacy masks: {len(masks)} from {args.masks}", flush=True)
     win.enable_dpi_awareness()
     now = datetime.now()
     session = args.out / now.strftime("%Y-%m-%d") / now.strftime("%H-%M-%S")
