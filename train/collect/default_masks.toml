@@ -1,0 +1,8 @@
+# Default fixed privacy masks, used when spec/privacy_masks.toml does not exist (a fresh clone).
+# Rectangles are in the 1280x720 model space: [x, y, width, height]. Scaled to the frame size.
+# verified = false: draft positions; confirm against your own screenshots (Phase 2 task).
+verified = false
+
+[[mask]]
+name = "uid"            # UID text, bottom-right corner
+rect = [1080, 696, 200, 24]

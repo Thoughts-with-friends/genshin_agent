@@ -6,7 +6,7 @@ Usage:
 Writes `<out>/<YYYY-MM-DD>/<HH-MM-SS>/`:
 
 - `frames/000000.png` ... : 640x360 frames, privacy masks applied *before*
-  anything is written (`spec/privacy_masks.toml`);
+  anything is written (`spec/privacy_masks.toml`, else `default_masks.toml`);
 - `frames.jsonl`: one line per kept frame: index, time, action, file;
 - `session.json`: settings and counters, rewritten as recording goes.
 
@@ -106,13 +106,19 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="collection folder (a dated sub-folder is created)")
     ap.add_argument("--title", default="原神", help="exact game window title (原神 or Genshin Impact)")
     ap.add_argument("--format", choices=("png", "jpeg"), default="png", help="png matches genshinPlayData2")
-    ap.add_argument("--masks", type=Path, default=ROOT / "spec" / "privacy_masks.toml")
+    ap.add_argument("--masks", type=Path, default=None,
+                    help="mask file (default: spec/privacy_masks.toml, else the bundled default_masks.toml)")
     ap.add_argument("--max-seconds", type=float, default=0, help="stop after this long (0 = until stopped)")
     args = ap.parse_args()
 
     import mss
 
+    if args.masks is None:
+        local = ROOT / "spec" / "privacy_masks.toml"
+        args.masks = local if local.exists() else Path(__file__).with_name("default_masks.toml")
     masks = load_masks(args.masks)  # refuse to record without the fixed masks
+    if not masks:
+        raise SystemExit(f"no masks in {args.masks}: refusing to record")
     win.enable_dpi_awareness()
     now = datetime.now()
     session = args.out / now.strftime("%Y-%m-%d") / now.strftime("%H-%M-%S")

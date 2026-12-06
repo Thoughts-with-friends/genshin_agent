@@ -10,11 +10,14 @@ down to run **next to the game on a 6 GB laptop GPU**.
   Lumine 7B model, export to GGUF.
 - `auto_play/` (Rust): runs the exported model through `llama-server`, captures
   the game window and sends inputs.
+- `train/collect/` (Python, no GPU): records your own play as new training
+  data and lets you review it in the Web UI. See
+  [Data collection](#data-collection).
 
-> **Status: work in progress.** The training pipeline, offline evaluation, the
-> Web UI and the egui app are implemented and tested. The full stage 1 run,
-> recording and the instruction/reasoning stages (2 and 3) are not done yet. See
-> [Roadmap](#roadmap).
+> **Status: work in progress.** The training pipeline, offline evaluation,
+> data collection, the Web UI and the egui app are implemented and tested. The
+> full stage 1 run and the instruction/reasoning stages (2 and 3) are not done
+> yet. See [Roadmap](#roadmap).
 
 > **Warning:** Automated input may violate the game's Terms of Service. Any
 > account risk is yours. The runner is designed to start in dry-run mode.
@@ -22,7 +25,8 @@ down to run **next to the game on a 6 GB laptop GPU**.
 ## How it works
 
 ```
-genshinPlayData2 ──▶ train/ (QLoRA, optional teacher labels) ──▶ merge ──▶ GGUF Q4_K_M
+genshinPlayData2 ─┐
+your recordings ──┴▶ train/ (QLoRA, optional teacher labels) ──▶ merge ──▶ GGUF Q4_K_M
                                                                               │
              auto_play/: capture ─▶ privacy mask ─▶ llama-server ─▶ parse ─▶ SendInput
 ```
@@ -68,6 +72,7 @@ copy local.example.toml local.toml
 [paths]
 dataset_dir = "X:/path/to/datasets/genshinPlayData2"
 models_dir  = "X:/path/to/models"
+collect_dir = "X:/path/to/datasets/genshin_collect"   # your own recordings
 ```
 
 `local.toml` is git-ignored. Put machine-specific paths and secrets there and
@@ -75,8 +80,8 @@ never commit them.
 
 - Hugging Face, torch and triton caches all go under `models_dir`.
 - Without `local.toml`, everything is stored under `data/` in the repository.
-- The environment variables `GENSHIN_DATA_DIR` and `GENSHIN_MODELS_DIR`
-  override the file.
+- The environment variables `GENSHIN_DATA_DIR`, `GENSHIN_MODELS_DIR` and
+  `GENSHIN_COLLECT_DIR` override the file.
 
 ### 2. Python environment
 
@@ -102,6 +107,75 @@ into your `dataset_dir`. It must contain `data/train-*.parquet` and
 ```powershell
 .venv/Scripts/python -c "from train.paths import DATA_DIR; from huggingface_hub import snapshot_download; snapshot_download('koboshchan/genshinPlayData2', repo_type='dataset', local_dir=DATA_DIR)"
 ```
+
+## Data collection
+
+Build up training data while you play normally. Frames and your own
+keyboard/mouse input are recorded in the same format as genshinPlayData2,
+then reviewed in the Web UI before anything is used.
+
+It needs no GPU, torch or Rust. A small separate environment is enough
+(Pillow, mss, pyarrow), so it can run on any Windows PC that plays the game.
+
+```powershell
+uv venv --python 3.14 .venv-collect
+uv pip install --python .venv-collect/Scripts/python.exe -r train/reqs_to_collect_data.txt
+.venv-collect/Scripts/python -m train.web_ui.server   # open the Collect tab
+```
+
+### Steps
+
+1. Set the folder. The default comes from `collect_dir` in `local.toml`.
+   Keep it off the system drive.
+2. Press **Record**, switch to the game and play. Press **Stop** in the UI
+   when you are done.
+3. Review the session:
+   - delete frames;
+   - label frames (the text becomes the `instruction` column);
+   - draw rectangles to black out private information;
+   - tick **Approved** when the session is clean.
+4. Press **Export approved to parquet**.
+
+### What is recorded
+
+- Each recording is a session in `<folder>/<YYYY-MM-DD>/<HH-MM-SS>/`:
+  - `frames/` holds 640×360 PNG frames (or JPEG) at 5 Hz;
+  - `frames.jsonl` holds the action of each frame.
+  - The action is your keyboard and mouse input in the following 200 ms, in
+    the dataset's action format.
+- Mouse motion is read with Raw Input, so camera turns are captured while the
+  game hides the cursor. While the cursor is visible, its position is
+  recorded as `<use_absolute> X Y` instead.
+- Export writes one file per session to
+  `<folder>/parquet/data/<split>-collect-<date>_<time>.parquet`, in the
+  genshinPlayData2 schema plus an `instruction` column.
+
+### Privacy while recording
+
+- Fixed masks are applied before a frame is written. They come from
+  `spec/privacy_masks.toml` if you created it, otherwise from the bundled
+  `train/collect/default_masks.toml` (the UID at the bottom right). Recording
+  refuses to start without masks. The default positions are a draft, so check
+  them on your own frames and add regions in the UI if needed.
+- Nothing is recorded while another window is in front, so typing in other
+  apps never reaches the files.
+- Frames are dropped while the in-game chat is open. Enter opens it; Enter or
+  Esc, or the cursor hiding again, closes it.
+- Masking and deleting in the UI change the image files. They cannot be
+  undone.
+- Only approved sessions are exported.
+
+### Use the recordings for training
+
+- Exported files are ordinary dataset shards. To train on them, point
+  `dataset_dir` at `<folder>/parquet`, or copy the files into the dataset's
+  `data/` folder next to the genshinPlayData2 shards.
+- Use the `validation` split on export for sessions you want to keep out of
+  training.
+- Labels are kept in the `instruction` column for stage 2. The current stage 1
+  trainer does not read them yet.
+- The recorder runs on the CPU. Avoid recording on the same PC while a
+  training run uses most of the RAM.
 
 ## Models
 
@@ -232,7 +306,8 @@ The probe checks four things:
 .venv/Scripts/python -m train.web_ui.server   # http://127.0.0.1:7860
 ```
 
-- **Collect:** record your own play as new data, then review it (see below).
+- **Collect:** record your own play as new data, then review it (see
+  [Data collection](#data-collection)).
 - **Datasets:** row counts, frame browser with the action drawn on the frame,
   teacher labels side by side, dataset download.
 - **Distill:** label frames with the original or a tuned teacher, split
@@ -250,54 +325,6 @@ Notes:
   `train/configs/`, because they may contain machine paths.
 - English by default; switch to Japanese at the top right
   (`train/web_ui/static/translations/`).
-
-### Collect your own play data
-
-Use this to build up data while you play normally. It needs no GPU and no
-training stack: a separate small environment is enough.
-
-```powershell
-uv venv --python 3.14 .venv-collect
-uv pip install --python .venv-collect/Scripts/python.exe -r train/reqs_to_collect_data.txt
-.venv-collect/Scripts/python -m train.web_ui.server   # open the Collect tab
-```
-
-1. Set the folder. The default comes from `collect_dir` in `local.toml`.
-   Keep it off the system drive.
-2. Press **Record**, switch to the game and play. Press **Stop** in the UI
-   when you are done.
-3. Review the session:
-   - delete frames;
-   - label frames (the text becomes the `instruction` column);
-   - draw rectangles to black out private information;
-   - tick **Approved** when the session is clean.
-4. Press **Export approved to parquet**.
-
-What is recorded:
-
-- Each recording is a session in `<folder>/<YYYY-MM-DD>/<HH-MM-SS>/`:
-  - `frames/` holds 640×360 PNG frames (or JPEG) at 5 Hz;
-  - `frames.jsonl` holds the action of each frame.
-  - The action is your keyboard and mouse input in the following 200 ms, in
-    the dataset's action format.
-- Mouse motion is read with Raw Input, so camera turns are captured while the
-  game hides the cursor. While the cursor is visible, its position is
-  recorded as `<use_absolute> X Y` instead.
-- Export writes one file per session to
-  `<folder>/parquet/data/<split>-collect-<date>_<time>.parquet`, in the
-  genshinPlayData2 schema plus an `instruction` column.
-
-Privacy:
-
-- The fixed masks in `spec/privacy_masks.toml` are applied before a frame is
-  written. Recording refuses to start without that file.
-- Nothing is recorded while another window is in front, so typing in other
-  apps never reaches the files.
-- Frames are dropped while the in-game chat is open. Enter opens it; Enter or
-  Esc, or the cursor hiding again, closes it.
-- Masking and deleting in the UI change the image files. They cannot be
-  undone.
-- Only approved sessions are exported.
 
 ## auto_play (Rust)
 
@@ -374,6 +401,9 @@ cargo run --example grab -- ../outputs/capture/grab.png   # capture one masked f
   model. The fixed regions, such as the UID, are listed in
   `spec/privacy_masks.toml`.
 - Masks are applied at full resolution, before downscaling.
+- Recordings of your own play are reviewed in the Web UI, where you can mask
+  more regions or delete frames. Only approved sessions are exported. See
+  [Privacy while recording](#privacy-while-recording).
 - Usernames, UIDs and other personal data must never reach a model, the
   training data or the repository.
 
@@ -407,6 +437,8 @@ cd auto_play; cargo test
 ```
 
 Some Python tests read the real dataset from `dataset_dir`.
+`train/tests/test_collect.py` also runs in the minimal collection
+environment (install `pytest` there as well).
 
 ## Roadmap
 
