@@ -39,7 +39,9 @@ pub struct ModelManifest {
 impl ModelManifest {
     /// Reads `manifest.json` from a checkpoint directory.
     pub fn load(dir: &Path) -> anyhow::Result<Self> {
-        Ok(serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json"))?)?)
+        Ok(serde_json::from_str(&std::fs::read_to_string(
+            dir.join("manifest.json"),
+        )?)?)
     }
 }
 
@@ -48,6 +50,8 @@ impl ModelManifest {
 pub struct StepRequest {
     /// Frames already resized to the manifest's `image_size`.
     pub frames: Vec<RgbImage>,
+    /// Action taken at each frame but the last (`frames.len() - 1` entries).
+    pub past_actions: Vec<String>,
     /// Instruction text; empty for autonomous mode.
     pub instruction: String,
     /// Generation budget.
@@ -58,4 +62,10 @@ pub struct StepRequest {
 pub trait Backend: Send {
     /// Generates the raw output (thought and/or action string) for one step.
     fn step(&mut self, req: &StepRequest) -> anyhow::Result<String>;
+}
+
+impl<B: Backend + ?Sized> Backend for Box<B> {
+    fn step(&mut self, req: &StepRequest) -> anyhow::Result<String> {
+        (**self).step(req)
+    }
 }

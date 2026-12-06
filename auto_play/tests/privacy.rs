@@ -1,6 +1,6 @@
 //! Fixed-region privacy masks (spec/privacy_masks.toml).
 
-use auto_play::privacy::{PrivacyMasks, MaskRect};
+use auto_play::privacy::{MaskRect, PrivacyMasks};
 use image::{Rgb, RgbImage};
 
 fn masks() -> PrivacyMasks {
@@ -17,10 +17,16 @@ fn spec_masks_load_and_cover_uid_corner() {
 
 #[test]
 fn masked_pixels_are_black_and_others_untouched_at_640x360() {
-    let m = PrivacyMasks { verified: true, masks: vec![MaskRect { name: "t".into(), rect: [1080, 696, 200, 24] }] };
+    let m = PrivacyMasks {
+        verified: true,
+        masks: vec![MaskRect {
+            name: "t".into(),
+            rect: [1080, 696, 200, 24],
+        }],
+    };
     let mut img = RgbImage::from_pixel(640, 360, Rgb([200, 100, 50]));
     m.apply(&mut img);
-    assert_eq!(img.get_pixel(639, 359), &Rgb([0, 0, 0]));   // inside (scaled 540..640, 348..360)
+    assert_eq!(img.get_pixel(639, 359), &Rgb([0, 0, 0])); // inside (scaled 540..640, 348..360)
     assert_eq!(img.get_pixel(540, 348), &Rgb([0, 0, 0]));
     assert_eq!(img.get_pixel(539, 348), &Rgb([200, 100, 50]));
     assert_eq!(img.get_pixel(540, 347), &Rgb([200, 100, 50]));
@@ -29,7 +35,13 @@ fn masked_pixels_are_black_and_others_untouched_at_640x360() {
 
 #[test]
 fn mask_rounds_outward_so_nothing_leaks_at_odd_sizes() {
-    let m = PrivacyMasks { verified: true, masks: vec![MaskRect { name: "t".into(), rect: [1, 1, 1, 1] }] };
+    let m = PrivacyMasks {
+        verified: true,
+        masks: vec![MaskRect {
+            name: "t".into(),
+            rect: [1, 1, 1, 1],
+        }],
+    };
     let mut img = RgbImage::from_pixel(320, 180, Rgb([9, 9, 9]));
     m.apply(&mut img);
     assert_eq!(img.get_pixel(0, 0), &Rgb([0, 0, 0])); // 1/4 px rounds out to cover pixel 0

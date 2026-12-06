@@ -18,6 +18,12 @@ fn unknown_window_is_none() {
 #[test]
 fn screen_region_capture_has_requested_size() {
     use auto_play::input::ClientRect;
-    let img = auto_play::capture::capture_screen(ClientRect { left: 0, top: 0, width: 16, height: 8 }).unwrap();
+    let img = auto_play::capture::capture_screen(ClientRect {
+        left: 0,
+        top: 0,
+        width: 16,
+        height: 8,
+    })
+    .unwrap();
     assert_eq!(img.dimensions(), (16, 8));
 }

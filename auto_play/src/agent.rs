@@ -14,6 +14,7 @@ use crate::backend::{Backend, StepRequest};
 use crate::control::{Control, Event};
 use crate::executor::{Clock, InputSink, RunOutcome, run_plan};
 use crate::input::{ClientRect, Held, plan_step, release_all};
+use crate::prompt::NOOP_ACTION;
 
 const THOUGHT_START: &str = "<|thought_start|>";
 const THOUGHT_END: &str = "<|thought_end|>";
@@ -42,8 +43,11 @@ pub fn split_output(raw: &str) -> (Option<String>, Option<String>) {
         let e = raw[s..].find(end)? + s;
         Some((s, e + end.len()))
     };
-    let thought = between(THOUGHT_START, THOUGHT_END)
-        .map(|(s, e)| raw[s + THOUGHT_START.len()..e - THOUGHT_END.len()].trim().to_string());
+    let thought = between(THOUGHT_START, THOUGHT_END).map(|(s, e)| {
+        raw[s + THOUGHT_START.len()..e - THOUGHT_END.len()]
+            .trim()
+            .to_string()
+    });
     let action = between(ACTION_START, ACTION_END).map(|(s, e)| raw[s..e].to_string());
     (thought, action)
 }
@@ -53,6 +57,8 @@ pub struct Agent<B: Backend> {
     backend: B,
     control: Control,
     history: VecDeque<RgbImage>,
+    /// Action taken at each frame in `history` (no-op when the agent did not act).
+    actions: VecDeque<String>,
     n_frames: usize,
     instruction: String,
     held: Held,
@@ -67,6 +73,7 @@ impl<B: Backend> Agent<B> {
             backend,
             control,
             history: VecDeque::with_capacity(n_frames),
+            actions: VecDeque::with_capacity(n_frames),
             n_frames: n_frames.max(1),
             instruction: instruction.to_string(),
             held: Held::new(),
@@ -78,6 +85,7 @@ impl<B: Backend> Agent<B> {
     /// Starts (or restarts) play: clears history and the current thought.
     pub fn start(&mut self, now_ms: u64) {
         self.history.clear();
+        self.actions.clear();
         self.thought = None;
         self.control.handle(Event::Start { at_ms: now_ms });
     }
@@ -104,9 +112,19 @@ impl<B: Backend> Agent<B> {
         &self.backend
     }
 
+    /// Consumes the agent and returns its backend (to reuse the loaded model).
+    pub fn into_backend(self) -> B {
+        self.backend
+    }
+
     /// Keys the agent currently holds.
     pub fn held(&self) -> &Held {
         &self.held
+    }
+
+    /// The action taken at the latest frame (no-op if the agent did not act).
+    pub fn last_action(&self) -> Option<&str> {
+        self.actions.back().map(String::as_str)
     }
 
     /// The latest thought; kept until the model emits a new one.
@@ -143,14 +161,23 @@ impl<B: Backend> Agent<B> {
         self.control.handle(Event::Tick { now_ms });
         if self.history.len() == self.n_frames {
             self.history.pop_front();
+            self.actions.pop_front();
         }
         self.history.push_back(frame);
+        // Replaced by the executed action below; stays a no-op on any other path.
+        self.actions.push_back(NOOP_ACTION.to_string());
         if !self.control.agent_may_send() {
             return StepOutcome::Idle;
         }
 
         let req = StepRequest {
             frames: self.history.iter().cloned().collect(),
+            past_actions: self
+                .actions
+                .iter()
+                .take(self.actions.len() - 1)
+                .cloned()
+                .collect(),
             instruction: self.instruction.clone(),
             max_tokens: self.max_tokens,
         };
@@ -177,6 +204,9 @@ impl<B: Backend> Agent<B> {
         match run_plan(&plan, sink, clock, stop) {
             Ok(RunOutcome::Completed) => {
                 self.held = next;
+                if let Some(last) = self.actions.back_mut() {
+                    *last = action_text;
+                }
                 StepOutcome::Acted
             }
             Ok(RunOutcome::Stopped) => self.stop("stop requested".into(), sink, &next),

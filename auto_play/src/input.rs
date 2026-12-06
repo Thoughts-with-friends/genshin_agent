@@ -98,9 +98,12 @@ pub enum PlanError {
 
 /// Maps an action key name to a key, or `None` if unknown.
 pub fn key_from_name(name: &str) -> Option<Key> {
-    const DIGITS: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+    const DIGITS: [&str; 10] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    ];
     const FKEYS: [&str; 12] = [
-        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven",
+        "Twelve",
     ];
     let named = match name {
         "Esc" => Some(0x1B),
@@ -130,7 +133,10 @@ pub fn key_from_name(name: &str) -> Option<Key> {
     if let Some(i) = DIGITS.iter().position(|d| *d == name) {
         return Some(Key::Vk(0x30 + i as u16));
     }
-    FKEYS.iter().position(|f| *f == name).map(|i| Key::Vk(0x70 + i as u16))
+    FKEYS
+        .iter()
+        .position(|f| *f == name)
+        .map(|i| Key::Vk(0x70 + i as u16))
 }
 
 /// Start offset of chunk `i` within the step (0, 33, 67, 100, 133, 167 ms).
@@ -149,7 +155,11 @@ fn split(total: i32) -> [i32; N_CHUNKS] {
 
 /// Plans one step. `held` is the key state left by the previous step; the
 /// returned set is the state this step leaves behind.
-pub fn plan_step(held: &Held, action: &Action, rect: ClientRect) -> Result<(Vec<Timed>, Held), PlanError> {
+pub fn plan_step(
+    held: &Held,
+    action: &Action,
+    rect: ClientRect,
+) -> Result<(Vec<Timed>, Held), PlanError> {
     let mut plan = Vec::new();
     let mut push = |at_ms, event| plan.push(Timed { at_ms, event });
 
@@ -177,7 +187,13 @@ pub fn plan_step(held: &Held, action: &Action, rect: ClientRect) -> Result<(Vec<
             push(at, InputEvent::KeyDown(*k));
         }
         if !action.absolute && (dxs[i] != 0 || dys[i] != 0) {
-            push(at, InputEvent::MouseMoveRel { dx: dxs[i], dy: dys[i] });
+            push(
+                at,
+                InputEvent::MouseMoveRel {
+                    dx: dxs[i],
+                    dy: dys[i],
+                },
+            );
         }
         state = want;
     }

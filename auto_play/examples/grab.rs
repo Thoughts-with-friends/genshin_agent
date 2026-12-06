@@ -32,7 +32,9 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let masks = PrivacyMasks::from_toml(&std::fs::read_to_string(root.join("spec/privacy_masks.toml"))?)?;
+    let masks = PrivacyMasks::from_toml(&std::fs::read_to_string(
+        root.join("spec/privacy_masks.toml"),
+    )?)?;
     masks.apply(&mut img);
     img.save(&out)?;
     println!("client {rect:?} via {how} saved {out}");

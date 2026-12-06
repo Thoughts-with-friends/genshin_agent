@@ -46,8 +46,20 @@ pub enum PadButton {
 
 impl PadButton {
     const ALL: [PadButton; 14] = [
-        Self::A, Self::B, Self::X, Self::Y, Self::LB, Self::RB, Self::Back, Self::Start,
-        Self::DPadUp, Self::DPadRight, Self::DPadDown, Self::DPadLeft, Self::LThumb, Self::RThumb,
+        Self::A,
+        Self::B,
+        Self::X,
+        Self::Y,
+        Self::LB,
+        Self::RB,
+        Self::Back,
+        Self::Start,
+        Self::DPadUp,
+        Self::DPadRight,
+        Self::DPadDown,
+        Self::DPadLeft,
+        Self::LThumb,
+        Self::RThumb,
     ];
 
     fn name(self) -> &'static str {
@@ -153,7 +165,13 @@ impl ControllerMap {
                 }
             }
         }
-        Ok(Self { verified: raw.verified, buttons, lt, rt, sticks: raw.sticks })
+        Ok(Self {
+            verified: raw.verified,
+            buttons,
+            lt,
+            rt,
+            sticks: raw.sticks,
+        })
     }
 
     /// Keys held during one 33 ms chunk: movement first, then buttons, at most four.
@@ -195,7 +213,10 @@ impl ControllerMap {
         let dz = self.sticks.look_deadzone;
         let gate = |v: f32| if v.abs() > dz { v } else { 0.0 };
         let sign = if self.sticks.invert_y { 1.0 } else { -1.0 };
-        (gate(s.rx) * self.sticks.look_dx_per_chunk, sign * gate(s.ry) * self.sticks.look_dy_per_chunk)
+        (
+            gate(s.rx) * self.sticks.look_dx_per_chunk,
+            sign * gate(s.ry) * self.sticks.look_dy_per_chunk,
+        )
     }
 }
 

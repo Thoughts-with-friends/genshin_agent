@@ -22,7 +22,12 @@ fn fixtures() -> Vec<Fixture> {
 fn fixture_roundtrip() {
     for f in fixtures() {
         let a = parse(&f.raw).unwrap();
-        assert_eq!((a.absolute, a.x, a.y, a.z), (f.absolute, f.x, f.y, f.z), "{}", f.raw);
+        assert_eq!(
+            (a.absolute, a.x, a.y, a.z),
+            (f.absolute, f.x, f.y, f.z),
+            "{}",
+            f.raw
+        );
         assert_eq!(a.chunks.to_vec(), f.chunks, "{}", f.raw);
         assert_eq!(a.to_string(), f.raw);
     }

@@ -77,7 +77,13 @@ pub struct Control {
 impl Control {
     /// New controller in `mode`, stopped until [`Event::Start`].
     pub fn new(mode: Mode, idle_resume_ms: u64) -> Self {
-        Self { mode, owner: Owner::Stopped, last_user_ms: 0, pinned: false, idle_resume_ms }
+        Self {
+            mode,
+            owner: Owner::Stopped,
+            last_user_ms: 0,
+            pinned: false,
+            idle_resume_ms,
+        }
     }
 
     /// Current owner.
@@ -112,7 +118,11 @@ impl Control {
             Event::Start { at_ms } => {
                 self.pinned = false;
                 self.last_user_ms = at_ms;
-                self.owner = if self.mode == Mode::Manual { Owner::User } else { Owner::Agent };
+                self.owner = if self.mode == Mode::Manual {
+                    Owner::User
+                } else {
+                    Owner::Agent
+                };
                 Transition::default()
             }
             _ if self.owner == Owner::Stopped => Transition::default(),

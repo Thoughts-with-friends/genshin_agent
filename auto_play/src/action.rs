@@ -40,7 +40,11 @@ pub enum ActionError {
 }
 
 fn check(name: &'static str, v: i32, lo: i32, hi: i32) -> Result<(), ActionError> {
-    if (lo..=hi).contains(&v) { Ok(()) } else { Err(ActionError::OutOfRange(name)) }
+    if (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(ActionError::OutOfRange(name))
+    }
 }
 
 /// Parses a canonical action string, rejecting anything that would not round-trip.
@@ -55,7 +59,9 @@ pub fn parse(s: &str) -> Result<Action, ActionError> {
     };
     let parts: Vec<&str> = body.split(" ; ").collect();
     if parts.len() != N_CHUNKS + 1 {
-        return Err(ActionError::Malformed(format!("expected {N_CHUNKS} chunks")));
+        return Err(ActionError::Malformed(format!(
+            "expected {N_CHUNKS} chunks"
+        )));
     }
     let nums: Vec<i32> = parts[0]
         .split(' ')
@@ -76,9 +82,17 @@ pub fn parse(s: &str) -> Result<Action, ActionError> {
     let chunks: [Vec<String>; N_CHUNKS] =
         std::array::from_fn(|i| parts[i + 1].split_whitespace().map(String::from).collect());
     if chunks.iter().any(|c| c.len() > MAX_KEYS) {
-        return Err(ActionError::Malformed(format!("more than {MAX_KEYS} keys in a chunk")));
+        return Err(ActionError::Malformed(format!(
+            "more than {MAX_KEYS} keys in a chunk"
+        )));
     }
-    let action = Action { absolute, x, y, z, chunks };
+    let action = Action {
+        absolute,
+        x,
+        y,
+        z,
+        chunks,
+    };
     if action.to_string() != s {
         return Err(ActionError::Malformed("non-canonical spacing".into()));
     }
@@ -89,6 +103,13 @@ impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let keys: Vec<String> = self.chunks.iter().map(|c| c.join(" ")).collect();
         let abs = if self.absolute { ABS } else { "" };
-        write!(f, "{START}{abs}{} {} {} ; {}{END}", self.x, self.y, self.z, keys.join(" ; "))
+        write!(
+            f,
+            "{START}{abs}{} {} {} ; {}{END}",
+            self.x,
+            self.y,
+            self.z,
+            keys.join(" ; ")
+        )
     }
 }

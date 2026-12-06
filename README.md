@@ -11,9 +11,9 @@ down to run **next to the game on a 6 GB laptop GPU**.
 - `auto_play/` (Rust): runs the exported model through `llama-server`, captures
   the game window and sends inputs.
 
-> **Status: work in progress.** The training pipeline, the Web UI and the Rust
-> runtime library are implemented and tested. The egui app and the
-> instruction/reasoning stages (2 and 3) are not done yet. See
+> **Status: work in progress.** The training pipeline, offline evaluation, the
+> Web UI and the egui app are implemented and tested. The full stage 1 run,
+> recording and the instruction/reasoning stages (2 and 3) are not done yet. See
 > [Roadmap](#roadmap).
 
 > **Warning:** Automated input may violate the game's Terms of Service. Any
@@ -210,12 +210,29 @@ The probe checks four things:
 - the action parse rate;
 - GPU memory use.
 
+### Evaluate offline
+
+```powershell
+.venv/Scripts/python -m train.evaluate --baseline --n 2000                    # copy-previous baseline only
+.venv/Scripts/python -m train.evaluate --ckpt checkpoints/lfm3-stage1 --n 2000
+```
+
+- Runs the exported GGUF through `llama-server` with the runner's prompt, so
+  it also catches export or prompt mismatches.
+- Reports parse rate, key F1 per 33 ms chunk, camera dX/dY mean absolute
+  error and camera/menu mode accuracy. Every model result is shown next to the
+  "copy the previous action" baseline on the same frames.
+- Results go to `outputs/eval/<name>-<split>-n<N>.json`, including per-key F1.
+- Baseline on 2000 validation frames: key F1 0.736, mode accuracy 0.991,
+  camera MAE dX 65 / dY 33.
+
 ## Web UI
 
 ```powershell
 .venv/Scripts/python -m train.web_ui.server   # http://127.0.0.1:7860
 ```
 
+- **Collect:** record your own play as new data, then review it (see below).
 - **Datasets:** row counts, frame browser with the action drawn on the frame,
   teacher labels side by side, dataset download.
 - **Distill:** label frames with the original or a tuned teacher, split
@@ -234,7 +251,97 @@ Notes:
 - English by default; switch to Japanese at the top right
   (`train/web_ui/static/translations/`).
 
+### Collect your own play data
+
+Use this to build up data while you play normally. It needs no GPU and no
+training stack: a separate small environment is enough.
+
+```powershell
+uv venv --python 3.14 .venv-collect
+uv pip install --python .venv-collect/Scripts/python.exe -r train/reqs_to_collect_data.txt
+.venv-collect/Scripts/python -m train.web_ui.server   # open the Collect tab
+```
+
+1. Set the folder. The default comes from `collect_dir` in `local.toml`.
+   Keep it off the system drive.
+2. Press **Record**, switch to the game and play. Press **Stop** in the UI
+   when you are done.
+3. Review the session:
+   - delete frames;
+   - label frames (the text becomes the `instruction` column);
+   - draw rectangles to black out private information;
+   - tick **Approved** when the session is clean.
+4. Press **Export approved to parquet**.
+
+What is recorded:
+
+- Each recording is a session in `<folder>/<YYYY-MM-DD>/<HH-MM-SS>/`:
+  - `frames/` holds 640×360 PNG frames (or JPEG) at 5 Hz;
+  - `frames.jsonl` holds the action of each frame.
+  - The action is your keyboard and mouse input in the following 200 ms, in
+    the dataset's action format.
+- Mouse motion is read with Raw Input, so camera turns are captured while the
+  game hides the cursor. While the cursor is visible, its position is
+  recorded as `<use_absolute> X Y` instead.
+- Export writes one file per session to
+  `<folder>/parquet/data/<split>-collect-<date>_<time>.parquet`, in the
+  genshinPlayData2 schema plus an `instruction` column.
+
+Privacy:
+
+- The fixed masks in `spec/privacy_masks.toml` are applied before a frame is
+  written. Recording refuses to start without that file.
+- Nothing is recorded while another window is in front, so typing in other
+  apps never reaches the files.
+- Frames are dropped while the in-game chat is open. Enter opens it; Enter or
+  Esc, or the cursor hiding again, closes it.
+- Masking and deleting in the UI change the image files. They cannot be
+  undone.
+- Only approved sessions are exported.
+
 ## auto_play (Rust)
+
+### Run the app
+
+```powershell
+cd auto_play
+cargo run --release      # run from inside the repository so checkpoints/ is found
+```
+
+1. Pick a model from `checkpoints/` and press **Load**. This starts
+   `llama-server` as a child process. It stops when you unload the model or
+   close the app, and also if the app crashes.
+2. Enter the game window title (`原神` by default) and a mode:
+   - **Agent:** the model plays. Any physical keyboard or mouse input stops it.
+   - **Manual:** you play and the model is not called.
+   - **Copilot:** the model plays until you touch the keyboard or mouse. It
+     takes over again after the idle time. F9 hands control over explicitly.
+3. Optionally type a prompt. Leave it empty for autonomous play. The prompt
+   can be changed while running.
+4. Press **Start** and click the game window within the 5 s countdown.
+
+Safety:
+
+- **Dry run** is on by default. The model runs and its actions are shown, but
+  no input is sent.
+- With dry run off, the run stops when the game loses focus. In dry run it
+  only pauses.
+- **F8** stops the run from anywhere and releases every key. The app refuses
+  to start if it cannot install the keyboard hook that F8 needs.
+- The run also stops on Stop, a lost game window, or any output that is not a
+  valid action.
+- Capture copies the screen, so keep the app window beside the game, not on
+  top of it.
+- `spec/privacy_masks.toml` is required. Frames are masked before they are
+  shown or sent to the model.
+- Recording from the app (Manual mode) is not available yet. Use the Web UI
+  **Collect** tab instead.
+
+Paths are found from the working directory. Override them with the environment
+variables `AUTO_PLAY_ROOT` (repository root) and `LLAMA_SERVER` (server
+executable).
+
+### Library and tests
 
 ```powershell
 cd auto_play
@@ -251,6 +358,9 @@ cargo run --example grab -- ../outputs/capture/grab.png   # capture one masked f
 | `backend::llama_server`          | starts `llama-server` with a checkpoint and talks to it                        |
 | `capture`, `frame`, `privacy`    | grab the game window, mask private regions, resize                             |
 | `controller`                     | map gamepad input to keyboard/mouse action tokens                              |
+| `prompt`                         | chat prompt identical to training (golden file `tests/fixtures/prompt.json`)   |
+| `hooks`                          | low-level hooks: F8, F9 and physical (non-injected) user input                 |
+| `runner`                         | background play loop for the app: capture, mask, step, pace, publish status    |
 
 **Capture notes:**
 
@@ -280,6 +390,7 @@ train/            Python training package
   spike/          Phase 0 smoke training and llama-server probe
   tools/          fixture generator, safetensors resharder
   utils/          action format, prompt rendering
+  collect/        recording your own play, review edits, parquet export
   web_ui/         local Web UI (stdlib server, plain JS)
   paths.py        storage locations (reads local.toml)
 tools/            llama.cpp fetch script and pinned version
@@ -301,8 +412,11 @@ Some Python tests read the real dataset from `dataset_dir`.
 
 - [x] Phase 0: model choice, QLoRA fits in 6 GB, GGUF export, token audit, latency measured with the game running
 - [x] Training pipeline (LightningCLI, adapter checkpoints, resume) and Lumine 7B distillation
-- [ ] Stage 1 full training run and offline evaluation
-- [ ] egui app (model picker, modes, preview, dry run, recording)
+- [x] Offline evaluation (metrics, copy-previous baseline, GGUF through `llama-server`)
+- [ ] Stage 1 full training run
+- [x] egui app: model picker, Agent / Manual / Copilot, prompt, preview, dry run, F8 / F9
+- [x] Data collection from your own play (Web UI Collect tab, review, masking, parquet export)
+- [ ] Automatic privacy checks while recording (sensitive-screen drop, OCR masking)
 - [x] Web UI for datasets, distillation, training and export
 - [ ] Web UI annotation (stage 2 and 3 data)
 - [ ] Stage 2 instruction following, stage 3 hybrid thinking
