@@ -19,6 +19,34 @@ ROOT = Path(__file__).resolve().parents[2]
 CONVERT = ROOT / "tools" / "llama.cpp-src" / "convert_hf_to_gguf.py"
 QUANTIZE = ROOT / "tools" / "llama.cpp" / "llama-quantize.exe"
 SPEC_VERSION = "0"
+USER_DEFINED = 4  # gguf.TokenType.USER_DEFINED
+
+
+def mark_user_defined(path: Path, tokens) -> int:
+    """Retype the action tokens as USER_DEFINED in a GGUF file, in place.
+
+    The converter types `special` added tokens and every `<|...|>` token as CONTROL,
+    and llama-server drops CONTROL tokens from generated text, so the action markers
+    and key names (`LB`, `Caps`, ...) would vanish from the reply. USER_DEFINED tokens
+    are always rendered and still match as single tokens in the prompt.
+    Returns how many tokens were retyped.
+    """
+    sys.path.insert(0, str(CONVERT.parent / "gguf-py"))
+    import gguf
+
+    reader = gguf.GGUFReader(path, "r+")
+    names = reader.fields["tokenizer.ggml.tokens"]
+    types = reader.fields["tokenizer.ggml.token_type"]
+    wanted = set(tokens)
+    n = 0
+    for k, idx in enumerate(names.data):
+        if bytes(names.parts[idx]).decode("utf-8") in wanted:
+            types.parts[types.data[k]][0] = USER_DEFINED
+            n += 1
+    del reader
+    if n != len(wanted):
+        raise SystemExit(f"retyped {n} of {len(wanted)} action tokens in {path}")
+    return n
 
 
 def main() -> None:
@@ -41,6 +69,7 @@ def main() -> None:
     full = out / "model-bf16.gguf"
     subprocess.run([sys.executable, str(CONVERT), str(args.merged), "--outtype", "bf16",
                     "--outfile", str(full)], check=True)
+    mark_user_defined(full, ACTION_TOKENS)
     subprocess.run([str(QUANTIZE), str(full), str(out / MODEL_FILE), args.quant], check=True)
     full.unlink()
     shutil.copyfile(hf_hub_download(spec.mmproj_repo, spec.mmproj_file), out / MMPROJ_FILE)
