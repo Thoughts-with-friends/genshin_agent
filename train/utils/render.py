@@ -36,3 +36,24 @@ def build_messages(
     if target is not None:
         msgs.append({"role": "assistant", "content": target})
     return msgs
+
+
+def to_openai_messages(msgs: list[dict], image_url) -> list[dict]:
+    """`build_messages` output as OpenAI chat messages for `llama-server`.
+
+    `image_url(image)` returns the URL for one frame (a PNG data URL in
+    practice). Plain-text content stays a string, so the server's chat template
+    sees the same message sequence as `processor.apply_chat_template`. The
+    golden file `auto_play/tests/fixtures/prompt.json` pins this layout for the
+    Rust runner.
+    """
+    out = []
+    for m in msgs:
+        content = m["content"]
+        if not isinstance(content, str):
+            content = [
+                {"type": "image_url", "image_url": {"url": image_url(p["image"])}} if p["type"] == "image" else p
+                for p in content
+            ]
+        out.append({"role": m["role"], "content": content})
+    return out

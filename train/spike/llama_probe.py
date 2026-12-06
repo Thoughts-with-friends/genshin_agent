@@ -20,6 +20,7 @@ from pathlib import Path
 from train.dataloaders.frames import iter_windows
 from train.models.action_tokens import ACTION_TOKENS
 from train.utils.action import parse_action
+from train.utils.render import build_messages, to_openai_messages
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "tools" / "llama.cpp" / "llama-server.exe"
@@ -111,9 +112,8 @@ def main() -> None:
 
         latencies, parsed, outputs = [], 0, []
         for w in iter_windows(DATA, "validation", n_frames=args.frames, limit=args.n):
-            content = [{"type": "image_url", "image_url": {"url": png_data_url(im)}} for im in w.images]
-            content.append({"type": "text", "text": ""})
-            body = {"messages": [{"role": "user", "content": content}],
+            msgs = to_openai_messages(build_messages(list(w.images), list(w.actions[:-1])), png_data_url)
+            body = {"messages": msgs,
                     "temperature": 0, "max_tokens": 64,
                     "chat_template_kwargs": {"enable_thinking": False}}
             t0 = time.perf_counter()

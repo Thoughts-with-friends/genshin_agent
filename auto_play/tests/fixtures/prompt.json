@@ -1,0 +1,40 @@
+[
+ {
+  "frames": 1,
+  "past_actions": [],
+  "instruction": "",
+  "messages": [
+   {"role": "system", "content": "Predict the next game input. Reply with only the action string."},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_0"}}]}
+  ]
+ },
+ {
+  "frames": 3,
+  "past_actions": [
+   "<|action_start|>0 0 0 ; W ; W ; W ; W ; W ; W<|action_end|>",
+   "<|action_start|>5 -3 0 ; LB ;  ;  ;  ;  ; <|action_end|>"
+  ],
+  "instruction": "",
+  "messages": [
+   {"role": "system", "content": "Predict the next game input. Reply with only the action string."},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_0"}}]},
+   {"role": "user", "content": "Previous action: <|action_start|>0 0 0 ; W ; W ; W ; W ; W ; W<|action_end|>"},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_1"}}]},
+   {"role": "user", "content": "Previous action: <|action_start|>5 -3 0 ; LB ;  ;  ;  ;  ; <|action_end|>"},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_2"}}]}
+  ]
+ },
+ {
+  "frames": 2,
+  "past_actions": [
+   "<|action_start|><use_absolute> 640 360 0 ; LB ;  ;  ;  ;  ; <|action_end|>"
+  ],
+  "instruction": "左の宝箱を開けて",
+  "messages": [
+   {"role": "system", "content": "Predict the next game input. Reply with only the action string."},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_0"}}]},
+   {"role": "user", "content": "Previous action: <|action_start|><use_absolute> 640 360 0 ; LB ;  ;  ;  ;  ; <|action_end|>"},
+   {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "IMAGE_1"}}, {"type": "text", "text": "Instruction: 左の宝箱を開けて"}]}
+  ]
+ }
+]

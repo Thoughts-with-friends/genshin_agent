@@ -1,0 +1,45 @@
+# Dev trial: LFM3-VL student, existing dataset only (no teacher labels), stage 1
+# for a fixed 5 h wall-clock budget. Goal: see what plain fine-tuning reaches and
+# try the export -> evaluate -> egui workflow end to end. Not a quality run.
+#
+#   python -m train.train fit -c train/configs/dev_stage1_lfm3_5h.yaml
+#
+# Training stops at max_time and writes the adapter to <run>/final/.
+seed_everything: 0
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-true
+  max_time: "00:05:00:00"
+  max_steps: 100000 # upper bound only; max_time ends the run
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  val_check_interval: 2000 # micro-batches (~50 min)
+  limit_val_batches: 50
+  log_every_n_steps: 10
+  enable_checkpointing: false
+  default_root_dir: outputs/train_runs
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: outputs/train_runs
+      name: dev_stage1_lfm3
+  callbacks:
+    - class_path: train.train.AdapterCheckpoint
+      init_args:
+        every_n_steps: 250
+
+model:
+  model_name: lfm3_vl
+  lora_r: 16
+  lora_alpha: 32
+  lr: 1.0e-4 # higher than stage1 (2e-5): few steps fit in 5 h
+  resume_adapter: null
+
+data:
+  n_frames: 2
+  train_limit: 200000
+  val_limit: 200
+  teacher_labels: null
+  teacher_ratio: 0.0
