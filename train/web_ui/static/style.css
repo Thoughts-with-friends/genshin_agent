@@ -48,3 +48,5 @@ tr.click { cursor: pointer; }
 .legend span { margin-right: 14px; }
 .badge { padding: 1px 6px; border-radius: 3px; background: #2c303a; font-size: 12px; }
 .badge.running { background: #23466e; } .badge.done { background: #1f4d33; } .badge.failed, .badge.killed { background: #5a2323; } .badge.stopped { background: #5a4a23; }
+.frame.picked { outline: 3px solid var(--acc); }
+#co-canvas { cursor: crosshair; }

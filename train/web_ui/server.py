@@ -24,7 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from train.paths import DATA_DIR, MODELS_DIR, ROOT
+from train.paths import COLLECT_DIR, DATA_DIR, MODELS_DIR, ROOT
+from train.collect import store
 from train.web_ui.jobs import JobManager
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -36,6 +37,7 @@ CHECKPOINTS = ROOT / "checkpoints"
 BUILTIN_CONFIGS = ROOT / "train" / "configs"
 # Configs edited in the UI stay out of the repository (they may hold machine paths).
 USER_CONFIGS = OUTPUTS / "web_ui" / "configs"
+SETTINGS = OUTPUTS / "web_ui" / "settings.json"
 NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 ADAPTER_DIRS = ("final", "last", "interrupted")
 PY = sys.executable
@@ -248,11 +250,15 @@ def gpu() -> dict | None:
 
 
 def status(jobs: JobManager) -> dict:
-    from train.distill.teacher import TEACHERS, teacher_dir
-    from train.models.registry import MODELS
-
     busy = jobs.busy_gpu()
-    return {
+    out = {"collect_dir": str(collect_root()), "training_env": True}
+    try:
+        from train.distill.teacher import TEACHERS, teacher_dir
+        from train.models.registry import MODELS
+    except ImportError:  # minimal data-collection environment (train/reqs_to_collect_data.txt)
+        return {**out, "training_env": False, "data_dir_exists": DATA_DIR.exists(), "models_dir_exists": MODELS_DIR.exists(), "llama_cpp": False, "models": [],
+                "teachers": [], "gpu": gpu(), "gpu_job": busy.info() if busy else None}
+    return {**out,
         "data_dir_exists": DATA_DIR.exists(),
         "models_dir_exists": MODELS_DIR.exists(),
         "models": [{"name": k, "base": v.hf_id, "local": v.local_dir is not None,
@@ -263,6 +269,37 @@ def status(jobs: JobManager) -> dict:
         "gpu": gpu(),
         "gpu_job": busy.info() if busy else None,
     }
+
+
+# ---------------------------------------------------------------- data collection
+
+def collect_root() -> Path:
+    """Collection folder: set in the UI (settings.json), else local.toml / default."""
+    if SETTINGS.exists():
+        d = json.loads(SETTINGS.read_text(encoding="utf-8")).get("collect_dir")
+        if d:
+            return Path(d)
+    return COLLECT_DIR
+
+
+def set_collect_root(d: str) -> Path:
+    p = Path(d.strip())
+    if not p.is_absolute():
+        raise ApiError(HTTPStatus.BAD_REQUEST, "collection folder must be an absolute path")
+    p.mkdir(parents=True, exist_ok=True)
+    data = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
+    data["collect_dir"] = str(p)
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return p
+
+
+def _frame_list(v) -> list[int] | str:
+    if v == "all":
+        return "all"
+    if not isinstance(v, list) or not v or len(v) > 100_000:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "frames must be 'all' or a non-empty list")
+    return [_int(i, 0, 10**9, "frame") for i in v]
 
 
 # ---------------------------------------------------------------- job kinds
@@ -287,6 +324,22 @@ def adapter_run(run: str) -> Path:
 
 def build_job(kind: str, a: dict) -> tuple[str, list[list[str]], bool]:
     """Returns (title, argv steps, uses GPU) for a whitelisted job kind."""
+    if kind == "collect":
+        fmt = a.get("format", "png")
+        if fmt not in ("png", "jpeg"):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "format must be png or jpeg")
+        title = str(a.get("title") or "原神")
+        if len(title) > 100:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "window title too long")
+        root = collect_root()
+        return "record gameplay", [[PY, "-m", "train.collect.recorder", "--out", str(root), "--title", title,
+                                    "--format", fmt]], False
+    if kind == "collect_export":
+        split = a.get("split", "train")
+        if split not in ("train", "validation"):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "split must be train or validation")
+        return "export recordings", [[PY, "-m", "train.collect.export", "--root", str(collect_root()),
+                                      "--split", split]], False
     from train.distill.teacher import TEACHERS
     from train.models.registry import MODELS
 
@@ -340,6 +393,26 @@ def build_job(kind: str, a: dict) -> tuple[str, list[list[str]], bool]:
                 "print(snapshot_download('koboshchan/genshinPlayData2', repo_type='dataset', local_dir=DATA_DIR))")
         return "download genshinPlayData2", [[PY, "-c", code]], False
     raise ApiError(HTTPStatus.BAD_REQUEST, f"unknown job kind {kind}")
+
+
+def collect_edit(action: str, body: dict) -> dict:
+    root, sid = collect_root(), str(body.get("session", ""))
+    if action == "delete":
+        return {"changed": store.delete_frames(root, sid, _frame_list(body.get("frames")))}
+    if action == "label":
+        text = str(body.get("text", ""))
+        if len(text) > 500:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "label too long")
+        return {"changed": store.set_label(root, sid, _frame_list(body.get("frames")), text)}
+    if action == "mask":
+        try:
+            return {"changed": store.mask(root, sid, body.get("rect"), _frame_list(body.get("frames")))}
+        except ValueError as e:
+            raise ApiError(HTTPStatus.BAD_REQUEST, str(e)) from None
+    if action == "approve":
+        store.set_approved(root, sid, bool(body.get("approved")))
+        return {"approved": bool(body.get("approved"))}
+    raise ApiError(HTTPStatus.NOT_FOUND, f"unknown endpoint collect/{action}")
 
 
 def validate_config(text: str) -> dict:
@@ -452,6 +525,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(run_metrics(q.get("run", "")))
             if route == "checkpoints":
                 return self._json(list_checkpoints())
+            if route == "collect/sessions":
+                return self._json({"dir": str(collect_root()), "sessions": store.list_sessions(collect_root())})
+            if route == "collect/frames":
+                return self._json(store.frames(collect_root(), q.get("session", ""),
+                                               _int(q.get("start", 0), 0, 10**9, "start"),
+                                               _int(q.get("count", 48), 1, 500, "count")))
+            if route == "collect/image":
+                p = store.image_path(collect_root(), q.get("session", ""), _int(q.get("i", 0), 0, 10**9, "i"))
+                return self._send(200, p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
             if route == "jobs":
                 return self._json([j.info() for j in sorted(jobs.jobs.values(), key=lambda j: -j.started)])
             if route == "log":
@@ -466,7 +548,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"name": p.name, "source": "user"})
             if route == "config/validate":
                 return self._json(validate_config(body.get("text", "")))
+            if route == "collect/settings":
+                return self._json({"dir": str(set_collect_root(str(body.get("dir", ""))))})
+            if route.startswith("collect/"):
+                return self._json(collect_edit(route[8:], body))
             if route == "jobs":
+                if body.get("kind") == "collect" and any(
+                        j.kind == "collect" and j.status in ("queued", "running") for j in jobs.jobs.values()):
+                    raise RuntimeError("already recording")
                 title, steps, uses_gpu = build_job(body.get("kind", ""), body.get("args", {}))
                 return self._json(jobs.start(body["kind"], title, steps, uses_gpu).info())
             if route == "jobs/stop":

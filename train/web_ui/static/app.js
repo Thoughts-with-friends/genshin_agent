@@ -21,6 +21,10 @@ async function setLang(lang) {
     if (!el.dataset.en) el.dataset.en = el.textContent;
     el.textContent = dict[k] || el.dataset.en;
   });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+    if (!el.dataset.enPh) el.dataset.enPh = el.placeholder;
+    el.placeholder = dict[el.dataset.i18nPh] || el.dataset.enPh;
+  });
   refreshAll();
 }
 
@@ -70,12 +74,12 @@ function showTab(name) {
   refreshTab(name);
 }
 function refreshTab(name) {
-  const f = { datasets: loadDatasets, distill: loadDistill, train: loadTrain, export: loadExport, jobs: loadJobs }[name];
+  const f = { collect: loadCollect, datasets: loadDatasets, distill: loadDistill, train: loadTrain, export: loadExport, jobs: loadJobs }[name];
   if (f) guarded(f);
 }
 function refreshAll() {
   guarded(loadStatus);
-  refreshTab((location.hash || "#datasets").slice(1));
+  refreshTab((location.hash || "#collect").slice(1));
 }
 
 // ---------------------------------------------------------------- status
@@ -142,6 +146,130 @@ function openViewer(split, shard, it) {
     $("#viewer").classList.remove("hidden");
   };
   img.src = `/api/frame?split=${split}&shard=${shard}&row=${it.row}`;
+}
+
+
+// ---------------------------------------------------------------- collect
+const co = { sid: null, start: 0, page: 48, total: 0, frames: [], sel: new Set(), last: null, view: null, rect: null, v: 0 };
+
+async function collectJob() {
+  const jobs = await api("jobs");
+  return jobs.find((j) => j.kind === "collect" && (j.status === "running" || j.status === "queued")) || null;
+}
+async function loadCollect() {
+  const [d, job] = await Promise.all([api("collect/sessions"), collectJob()]);
+  if (document.activeElement !== $("#co-dir")) $("#co-dir").value = d.dir;
+  $("#co-start").disabled = !!job;
+  $("#co-stop").disabled = !job;
+  co.jobId = job ? job.id : null;
+  if (job) {
+    const r = await api(`log?id=${job.id}&offset=0`);
+    const lines = renderLog(r.text).trim().split("\n");
+    $("#co-state").textContent = `● ${t("co.recording")} — ${lines[lines.length - 1] || ""}`;
+  } else {
+    $("#co-state").textContent = "";
+  }
+  $("#co-sessions").innerHTML = `<tr><th>${t("co.session")}</th><th>${t("ds.frames")}</th><th>${t("co.deleted")}</th><th>${t("co.labels")}</th><th>${t("co.dropped")}</th><th>${t("co.approved")}</th></tr>` +
+    d.sessions.map((s) => `<tr class="click ${s.id === co.sid ? "sel" : ""}" data-id="${esc(s.id)}"><td>${esc(s.id)}${s.finished ? "" : " ●"}</td>
+      <td>${s.frames - s.deleted}</td><td>${s.deleted}</td><td>${s.labels}</td>
+      <td>${Object.values(s.dropped || {}).reduce((a, b) => a + b, 0)}</td><td>${s.approved ? "✔" : ""}</td></tr>`).join("");
+  $("#co-sessions").querySelectorAll("tr.click").forEach((tr) => (tr.onclick = () => {
+    co.sid = tr.dataset.id; co.start = 0; co.sel.clear(); guarded(loadCollect);
+  }));
+  $("#co-review").classList.toggle("hidden", !co.sid);
+  if (co.sid) await loadCollectFrames();
+}
+async function loadCollectFrames() {
+  const d = await api(`collect/frames?session=${encodeURIComponent(co.sid)}&start=${co.start}&count=${co.page}`);
+  co.total = d.total; co.frames = d.frames;
+  $("#co-sid").textContent = co.sid;
+  $("#co-approved").checked = d.approved;
+  $("#co-page").textContent = `${co.total ? co.start + 1 : 0}–${Math.min(co.start + co.page, co.total)} / ${co.total}`;
+  const img = (i) => `/api/collect/image?session=${encodeURIComponent(co.sid)}&i=${i}&v=${co.v}`;
+  $("#co-grid").innerHTML = d.frames.map((f) => `
+    <div class="frame ${co.sel.has(f.frame_index) ? "picked" : ""}" data-i="${f.frame_index}">
+      <img loading="lazy" src="${img(f.frame_index)}">
+      <div>#${f.frame_index}  ${f.timestamp_s.toFixed(1)}s</div>
+      <div>${esc(f.action)}</div>
+      ${f.label ? `<div class="teacher">${esc(f.label)}</div>` : ""}
+    </div>`).join("") || `<p>${t("ds.empty")}</p>`;
+  $("#co-grid").querySelectorAll(".frame").forEach((el) => {
+    const i = +el.dataset.i;
+    el.onclick = (e) => {
+      if (e.shiftKey && co.last !== null) {
+        const idx = co.frames.map((f) => f.frame_index), a = idx.indexOf(co.last), b = idx.indexOf(i);
+        idx.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => co.sel.add(x));
+      } else if (co.sel.has(i)) co.sel.delete(i); else co.sel.add(i);
+      co.last = i;
+      renderSel();
+    };
+    el.ondblclick = () => openCollectViewer(co.frames.find((f) => f.frame_index === i));
+  });
+  renderSel();
+}
+function renderSel() {
+  $("#co-grid").querySelectorAll(".frame").forEach((el) => el.classList.toggle("picked", co.sel.has(+el.dataset.i)));
+  $("#co-selcount").textContent = t("co.selected", { n: co.sel.size });
+}
+async function collectEdit(action, extra) {
+  const r = await api(`collect/${action}`, { session: co.sid, ...extra });
+  co.v++;
+  await loadCollect();
+  return r;
+}
+function drawCollectViewer() {
+  const { img, f } = co.view, c = $("#co-canvas"), g = c.getContext("2d");
+  c.width = img.width; c.height = img.height;
+  g.drawImage(img, 0, 0);
+  const a = parseAction(f.action), sx = img.width / 1280, sy = img.height / 720;
+  g.lineWidth = 3; g.strokeStyle = g.fillStyle = "#4cbf7a";
+  if (a.abs) { g.beginPath(); g.arc(a.x * sx, a.y * sy, 10, 0, 7); g.stroke(); }
+  g.font = "16px Consolas, monospace";
+  g.fillStyle = "#000a"; g.fillRect(0, img.height - 26, img.width, 26);
+  g.fillStyle = "#fff"; g.fillText(a.keys.join(" | "), 8, img.height - 8);
+  if (co.rect) {
+    const [x, y, w, h] = co.rect;
+    g.strokeStyle = "#e05a5a"; g.setLineDash([6, 4]); g.strokeRect(x * sx, y * sy, w * sx, h * sy); g.setLineDash([]);
+  }
+}
+function openCollectViewer(f) {
+  const img = new Image();
+  img.onload = () => {
+    co.view = { img, f }; co.rect = null;
+    drawCollectViewer();
+    $("#co-viewer-text").textContent = `${co.sid} #${f.frame_index}  ${f.timestamp_s}s\n${f.action}${f.label ? "\n" + f.label : ""}`;
+    $("#co-viewer").classList.remove("hidden");
+  };
+  img.src = `/api/collect/image?session=${encodeURIComponent(co.sid)}&i=${f.frame_index}&v=${co.v}`;
+}
+function canvasPoint(e) {
+  const c = $("#co-canvas"), r = c.getBoundingClientRect();
+  const x = Math.round(((e.clientX - r.left) / r.width) * 1280), y = Math.round(((e.clientY - r.top) / r.height) * 720);
+  return [Math.max(0, Math.min(1280, x)), Math.max(0, Math.min(720, y))];
+}
+async function applyMask(frames, ask) {
+  if (!co.rect || co.rect[2] < 1 || co.rect[3] < 1) return toast(t("co.norect"), true);
+  if (ask && !confirm(t("co.confirmmask"))) return;
+  const r = await collectEdit("mask", { rect: co.rect, frames });
+  toast(t("co.masked", { n: r.changed }));
+  $("#co-viewer").classList.add("hidden");
+}
+
+async function collectStatus() {
+  // Light poll while recording: button state and the latest log line only.
+  const job = await collectJob();
+  const was = co.jobId;
+  co.jobId = job ? job.id : null;
+  $("#co-start").disabled = !!job;
+  $("#co-stop").disabled = !job;
+  if (job) {
+    const r = await api(`log?id=${job.id}&offset=0`);
+    const lines = renderLog(r.text).trim().split("\n");
+    $("#co-state").textContent = `● ${t("co.recording")} — ${lines[lines.length - 1] || ""}`;
+  } else if (was) {
+    $("#co-state").textContent = "";
+    await loadCollect(); // recording ended: show the new session
+  }
 }
 
 // ---------------------------------------------------------------- distill
@@ -300,6 +428,46 @@ $("#tr-refresh").onclick = () => guarded(loadTrain);
 $("#ex-start").onclick = () => guarded(() => startJob("export", {
   run: $("#ex-run").value, name: $("#ex-name").value, quant: $("#ex-quant").value, frames: +$("#ex-frames").value,
 }));
+$("#co-dir-save").onclick = () => guarded(async () => { await api("collect/settings", { dir: $("#co-dir").value }); await loadCollect(); });
+$("#co-start").onclick = () => guarded(async () => {
+  await api("jobs", { kind: "collect", args: { title: $("#co-title").value, format: $("#co-format").value } });
+  toast(t("co.started"));
+  await loadCollect();
+});
+$("#co-stop").onclick = () => guarded(async () => { if (co.jobId) await api("jobs/stop", { id: co.jobId }); toast(t("msg.stopping")); });
+$("#co-refresh").onclick = () => guarded(loadCollect);
+$("#co-export").onclick = () => guarded(() => startJob("collect_export", { split: $("#co-split").value }));
+$("#co-approved").onchange = (e) => guarded(() => collectEdit("approve", { approved: e.target.checked }));
+$("#co-prev").onclick = () => { co.start = Math.max(0, co.start - co.page); guarded(loadCollectFrames); };
+$("#co-next").onclick = () => { if (co.start + co.page < co.total) co.start += co.page; guarded(loadCollectFrames); };
+$("#co-all").onclick = () => { co.frames.forEach((f) => co.sel.add(f.frame_index)); renderSel(); };
+$("#co-none").onclick = () => { co.sel.clear(); renderSel(); };
+$("#co-del").onclick = () => guarded(async () => {
+  if (!co.sel.size || !confirm(t("co.confirmdelete", { n: co.sel.size }))) return;
+  await collectEdit("delete", { frames: [...co.sel] }); co.sel.clear(); renderSel();
+});
+$("#co-label-apply").onclick = () => guarded(async () => {
+  if (!co.sel.size) return toast(t("co.nosel"), true);
+  await collectEdit("label", { frames: [...co.sel], text: $("#co-label").value });
+});
+$("#co-canvas").onmousedown = (e) => { co.drag = canvasPoint(e); };
+$("#co-canvas").onmousemove = (e) => {
+  if (!co.drag) return;
+  const [x0, y0] = co.drag, [x1, y1] = canvasPoint(e);
+  co.rect = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
+  drawCollectViewer();
+};
+window.addEventListener("mouseup", () => { co.drag = null; });
+$("#co-mask-one").onclick = () => guarded(() => applyMask([co.view.f.frame_index], false));
+$("#co-mask-sel").onclick = () => guarded(() => co.sel.size ? applyMask([...co.sel], true) : toast(t("co.nosel"), true));
+$("#co-mask-all").onclick = () => guarded(() => applyMask("all", true));
+$("#co-del-one").onclick = () => guarded(async () => {
+  if (!confirm(t("co.confirmdelete", { n: 1 }))) return;
+  co.sel.delete(co.view.f.frame_index);
+  await collectEdit("delete", { frames: [co.view.f.frame_index] });
+  $("#co-viewer").classList.add("hidden");
+});
+$("#co-viewer-close").onclick = () => $("#co-viewer").classList.add("hidden");
 $("#jo-stop").onclick = () => guarded(async () => { await api("jobs/stop", { id: state.jobId }); toast(t("msg.stopping")); });
 $("#jo-kill").onclick = () => guarded(async () => {
   if (confirm(t("msg.confirmkill"))) await api("jobs/kill", { id: state.jobId });
@@ -307,5 +475,6 @@ $("#jo-kill").onclick = () => guarded(async () => {
 
 setInterval(() => guarded(loadStatus), 3000);
 setInterval(() => { if ($("#jobs").classList.contains("active")) guarded(loadJobs); }, 1500);
-showTab((location.hash || "#datasets").slice(1));
+setInterval(() => { if ($("#collect").classList.contains("active") && co.jobId !== undefined && $("#co-viewer").classList.contains("hidden")) guarded(collectStatus); }, 2000);
+showTab((location.hash || "#collect").slice(1));
 setLang(localStorage.getItem("lang") || "en");

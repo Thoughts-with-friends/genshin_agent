@@ -1,0 +1,8 @@
+# Minimal environment for recording your own play and the Web UI only.
+# No torch, no GPU: enough for the "Collect" and "Datasets" tabs.
+#   uv venv --python 3.14 .venv-collect
+#   uv pip install --python .venv-collect/Scripts/python.exe -r train/reqs_to_collect_data.txt
+#   .venv-collect/Scripts/python -m train.web_ui.server
+pillow>=11
+mss>=10
+pyarrow>=15

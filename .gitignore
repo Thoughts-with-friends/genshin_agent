@@ -7,7 +7,7 @@ spec/
 tools/llama.cpp/
 tools/llama.cpp-src/
 target/
-.venv/
+.venv*/
 __pycache__/
 *.pyc
 .superpowers/

@@ -10,6 +10,7 @@
 <header>
   <h1>Genshin Agent</h1>
   <nav id="tabs">
+    <button data-tab="collect" data-i18n="tab.collect">Collect</button>
     <button data-tab="datasets" data-i18n="tab.datasets">Datasets</button>
     <button data-tab="distill" data-i18n="tab.distill">Distill</button>
     <button data-tab="train" data-i18n="tab.train">Train</button>
@@ -22,6 +23,65 @@
 </header>
 
 <main>
+<!-- Collect -->
+<section id="collect" class="tab">
+  <div class="card">
+    <h2 data-i18n="co.title">Record your play</h2>
+    <p class="hint" data-i18n="co.hint">Frames (5 Hz, 640x360) and your keyboard/mouse input are saved while the game window is in front. The fixed privacy masks are applied before anything is written. Nothing is recorded while another window is in front or while the in-game chat is open.</p>
+    <div class="row">
+      <label class="grow"><span data-i18n="co.dir">Folder</span> <input id="co-dir"></label>
+      <button id="co-dir-save" data-i18n="co.dirsave">Set folder</button>
+    </div>
+    <div class="row">
+      <label><span data-i18n="co.window">Window title</span> <input id="co-title" value="原神"></label>
+      <label><span data-i18n="co.format">Format</span>
+        <select id="co-format"><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
+      <button id="co-start" class="primary" data-i18n="co.start">● Record</button>
+      <button id="co-stop" class="danger" data-i18n="co.stop">■ Stop</button>
+      <span id="co-state" class="hint"></span>
+    </div>
+  </div>
+  <div class="card">
+    <h2 data-i18n="co.sessions">Sessions</h2>
+    <div class="row">
+      <button id="co-refresh" data-i18n="common.refresh">Refresh</button>
+      <label><span data-i18n="common.split">Split</span>
+        <select id="co-split"><option>train</option><option>validation</option></select></label>
+      <button id="co-export" data-i18n="co.export">Export approved to parquet</button>
+    </div>
+    <table id="co-sessions"></table>
+  </div>
+  <div class="card" id="co-review">
+    <h2><span data-i18n="co.review">Review</span> <span id="co-sid"></span></h2>
+    <div class="row">
+      <label><input id="co-approved" type="checkbox"> <span data-i18n="co.approved">Approved for training</span></label>
+      <button id="co-prev">◀</button><span id="co-page"></span><button id="co-next">▶</button>
+      <button id="co-all" data-i18n="co.selall">Select page</button>
+      <button id="co-none" data-i18n="co.selnone">Clear selection</button>
+      <span id="co-selcount" class="hint"></span>
+    </div>
+    <div class="row">
+      <button id="co-del" class="danger" data-i18n="co.delete">Delete selected</button>
+      <input id="co-label" class="grow" data-i18n-ph="co.labelph" placeholder="Label / instruction for the selected frames">
+      <button id="co-label-apply" data-i18n="co.labelapply">Set label</button>
+    </div>
+    <p class="hint" data-i18n="co.reviewhint">Click a frame to select it (Shift+click for a range). Double-click to open it and draw a mask rectangle.</p>
+    <div id="co-grid" class="grid"></div>
+  </div>
+  <div id="co-viewer" class="modal hidden"><div class="modal-body">
+    <canvas id="co-canvas" width="640" height="360"></canvas>
+    <pre id="co-viewer-text"></pre>
+    <p class="hint" data-i18n="co.maskhint">Drag on the image to draw a mask rectangle. Masking blackens the image files and cannot be undone.</p>
+    <div class="row">
+      <button id="co-mask-one" data-i18n="co.maskone">Mask this frame</button>
+      <button id="co-mask-sel" data-i18n="co.masksel">Mask selected frames</button>
+      <button id="co-mask-all" class="danger" data-i18n="co.maskall">Mask every frame in the session</button>
+      <button id="co-del-one" class="danger" data-i18n="co.deleteone">Delete this frame</button>
+      <button id="co-viewer-close" data-i18n="common.close">Close</button>
+    </div>
+  </div></div>
+</section>
+
 <!-- Datasets -->
 <section id="datasets" class="tab">
   <div class="card">

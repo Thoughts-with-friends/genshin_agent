@@ -6,3 +6,5 @@
 dataset_dir = "X:/path/to/datasets/genshinPlayData2"
 # Teacher models and the Hugging Face cache (HF_HOME = <models_dir>/hf).
 models_dir = "X:/path/to/models"
+# Your own recorded gameplay (Web UI "Collect" tab). One sub-folder per day.
+collect_dir = "X:/path/to/datasets/genshin_collect"
