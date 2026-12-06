@@ -7,7 +7,8 @@ Usage:
 
 Only LoRA adapters are checkpointed (the 4-bit base is reloaded from the hub):
 `<run>/last/` every `every_n_steps`, `<run>/interrupted/` on Ctrl+C or a crash,
-`<run>/final/` at the end. Each folder is a valid `--run` for train.export.merge_lora.
+`<run>/final/` at the end. A stop requested from the Web UI (GENSHIN_STOP_FILE)
+ends training after the current batch and saves `<run>/interrupted/`. Each folder is a valid `--run` for train.export.merge_lora.
 """
 
 from pathlib import Path
@@ -16,6 +17,7 @@ import lightning as L
 from lightning.pytorch.cli import LightningCLI
 
 from train.lit import ActionDataModule, ActionModule
+from train.web_ui.jobs import stop_requested
 
 
 class AdapterCheckpoint(L.Callback):
@@ -27,6 +29,7 @@ class AdapterCheckpoint(L.Callback):
 
     def __init__(self, every_n_steps: int = 500):
         self.every_n_steps = every_n_steps
+        self.stopped = False
 
     @staticmethod
     def _dir(trainer: L.Trainer) -> Path:
@@ -35,9 +38,11 @@ class AdapterCheckpoint(L.Callback):
     def on_train_batch_end(self, trainer, module, *_):
         if trainer.global_step and trainer.global_step % self.every_n_steps == 0:
             module.save_adapter(self._dir(trainer) / "last")
+        if stop_requested():
+            self.stopped = trainer.should_stop = True
 
     def on_train_end(self, trainer, module):
-        module.save_adapter(self._dir(trainer) / "final")
+        module.save_adapter(self._dir(trainer) / ("interrupted" if self.stopped else "final"))
 
     def on_exception(self, trainer, module, exception):
         if module.model is not None:

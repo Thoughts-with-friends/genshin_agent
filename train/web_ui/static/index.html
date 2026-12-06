@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genshin Agent</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Genshin Agent</h1>
+  <nav id="tabs">
+    <button data-tab="datasets" data-i18n="tab.datasets">Datasets</button>
+    <button data-tab="distill" data-i18n="tab.distill">Distill</button>
+    <button data-tab="train" data-i18n="tab.train">Train</button>
+    <button data-tab="export" data-i18n="tab.export">Export</button>
+    <button data-tab="jobs" data-i18n="tab.jobs">Jobs</button>
+  </nav>
+  <div id="statusbar"><span id="gpu"></span><span id="gpujob"></span>
+    <select id="lang"><option value="en">English</option><option value="ja">日本語</option></select>
+  </div>
+</header>
+
+<main>
+<!-- Datasets -->
+<section id="datasets" class="tab">
+  <div class="card">
+    <h2 data-i18n="ds.title">Dataset</h2>
+    <div id="ds-summary"></div>
+    <button id="ds-download" data-i18n="ds.download">Download genshinPlayData2</button>
+  </div>
+  <div class="card">
+    <h2 data-i18n="ds.browse">Browse frames</h2>
+    <div class="row">
+      <label><span data-i18n="common.split">Split</span>
+        <select id="ds-split"><option>validation</option><option>train</option></select></label>
+      <label><span data-i18n="ds.shard">Shard</span> <input id="ds-shard" type="number" min="0" value="0"></label>
+      <label><span data-i18n="ds.start">Start row</span> <input id="ds-start" type="number" min="0" value="0"></label>
+      <label><span data-i18n="ds.labels">Teacher labels</span> <select id="ds-labels"></select></label>
+      <button id="ds-prev">◀</button><button id="ds-next">▶</button>
+    </div>
+    <div id="ds-grid" class="grid"></div>
+  </div>
+  <div id="viewer" class="modal hidden"><div class="modal-body">
+    <canvas id="viewer-canvas" width="640" height="360"></canvas>
+    <pre id="viewer-text"></pre>
+    <button id="viewer-close" data-i18n="common.close">Close</button>
+  </div></div>
+</section>
+
+<!-- Distill -->
+<section id="distill" class="tab">
+  <div class="card">
+    <h2 data-i18n="di.title">Label frames with the Lumine 7B teacher</h2>
+    <p class="hint" data-i18n="di.hint">Sequence-level distillation: the teacher writes action strings that the student trains on (data.teacher_labels). Runs without the game.</p>
+    <div class="row">
+      <label><span data-i18n="di.teacher">Teacher</span> <select id="di-teacher"></select></label>
+      <label><span data-i18n="common.split">Split</span>
+        <select id="di-split"><option>train</option><option>validation</option></select></label>
+      <label><span data-i18n="di.limit">Frames</span> <input id="di-limit" type="number" min="1" value="1000"></label>
+      <label><input id="di-fetch" type="checkbox"> <span data-i18n="di.fetch">Download first</span></label>
+    </div>
+    <div class="row">
+      <label><span data-i18n="di.adapter">Tuned teacher adapter</span> <select id="di-adapter"></select></label>
+    </div>
+    <div class="row">
+      <button id="di-start" class="primary" data-i18n="di.start">Start labeling</button>
+      <button id="di-reshard" data-i18n="di.reshard">Split weights into 2 GB shards</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2 data-i18n="di.files">Label files</h2>
+    <table id="di-files"></table>
+  </div>
+</section>
+
+<!-- Train -->
+<section id="train" class="tab">
+  <div class="card">
+    <h2 data-i18n="tr.config">Config</h2>
+    <div class="row">
+      <select id="tr-config"></select>
+      <button id="tr-validate" data-i18n="tr.validate">Validate</button>
+      <input id="tr-saveas" placeholder="my_config.yaml">
+      <button id="tr-save" data-i18n="tr.save">Save as</button>
+    </div>
+    <textarea id="tr-text" spellcheck="false"></textarea>
+    <pre id="tr-validate-out" class="small"></pre>
+  </div>
+  <div class="card">
+    <h2 data-i18n="tr.run">Run</h2>
+    <div class="row">
+      <label><span data-i18n="tr.resume">Resume adapter</span> <select id="tr-resume"></select></label>
+      <label class="grow"><span data-i18n="tr.overrides">Overrides</span>
+        <input id="tr-overrides" placeholder="--data.teacher_labels outputs/distill/lumine_7b/train.jsonl --data.teacher_ratio 0.3"></label>
+    </div>
+    <p class="hint" data-i18n="tr.hint">The config is saved under outputs/web_ui/configs before training if it was edited.</p>
+    <button id="tr-start" class="primary" data-i18n="tr.start">Start training</button>
+  </div>
+  <div class="card">
+    <h2 data-i18n="tr.metrics">Metrics</h2>
+    <div class="row"><select id="tr-run"></select><button id="tr-refresh" data-i18n="common.refresh">Refresh</button></div>
+    <canvas id="tr-chart" width="900" height="300"></canvas>
+    <div id="tr-legend" class="legend"></div>
+  </div>
+</section>
+
+<!-- Export -->
+<section id="export" class="tab">
+  <div class="card">
+    <h2 data-i18n="ex.title">Export to GGUF</h2>
+    <p class="hint" data-i18n="ex.hint">Merge the LoRA adapter, convert to GGUF, quantize, and write checkpoints/&lt;name&gt;/ for auto_play.</p>
+    <div class="row">
+      <label><span data-i18n="ex.run">Adapter</span> <select id="ex-run"></select></label>
+      <label><span data-i18n="ex.name">Name</span> <input id="ex-name" value="lfm3-stage1"></label>
+      <label><span data-i18n="ex.quant">Quant</span>
+        <select id="ex-quant"><option>Q4_K_M</option><option>Q5_K_M</option><option>Q6_K</option><option>Q8_0</option></select></label>
+      <label><span data-i18n="ex.frames">Frames</span> <input id="ex-frames" type="number" min="1" max="16" value="2"></label>
+    </div>
+    <button id="ex-start" class="primary" data-i18n="ex.start">Export</button>
+  </div>
+  <div class="card">
+    <h2 data-i18n="ex.checkpoints">Checkpoints</h2>
+    <table id="ex-list"></table>
+  </div>
+</section>
+
+<!-- Jobs -->
+<section id="jobs" class="tab">
+  <div class="card">
+    <h2 data-i18n="jo.title">Jobs</h2>
+    <table id="jo-list"></table>
+  </div>
+  <div class="card">
+    <div class="row">
+      <h2 id="jo-current">—</h2>
+      <button id="jo-stop" data-i18n="jo.stop">Interrupt (save)</button>
+      <button id="jo-kill" class="danger" data-i18n="jo.kill">Force quit</button>
+    </div>
+    <pre id="jo-log" class="log"></pre>
+  </div>
+</section>
+</main>
+<div id="toast" class="hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>
