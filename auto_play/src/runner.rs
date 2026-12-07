@@ -3,9 +3,14 @@
 //! Runs on its own thread and publishes a [`Status`] snapshot for the UI. Only
 //! the latest frame is kept: each step captures a fresh frame, and when
 //! inference is slower than [`STEP_MS`] the decision rate simply drops (no
-//! queue). The loop fails closed: F8, the Stop button, a lost game window,
-//! focus loss while sending real input, or any agent stop ends the run with
-//! every key released.
+//! queue). The loop fails closed: F8, the Stop button, a lost game window or
+//! any agent stop ends the run with every key released.
+//!
+//! When the game is not the foreground window the run pauses instead: input
+//! sent with `SendInput` would land in whatever window has focus, so held keys
+//! are released and nothing is sent until the game is in front again. Physical
+//! input while the game is in the background (using this app, other windows)
+//! and the click that brings the game back do not count as taking over.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +26,9 @@ use crate::frame::prepare;
 use crate::hooks::Signals;
 use crate::input::{ClientRect, STEP_MS};
 use crate::privacy::PrivacyMasks;
+
+/// Physical input this soon after the game regains focus is the focusing click.
+pub const REFOCUS_GRACE_MS: u64 = 500;
 
 /// The game window as the runner sees it.
 pub trait GameSource {
@@ -157,6 +165,8 @@ fn run_inner<B: Backend>(
     agent.start(signals.now_ms());
     let started = Instant::now();
     let mut steps = 0_u64;
+    let mut paused = false;
+    let mut ignore_input_until: Option<u64> = None;
     loop {
         if stop.load(Ordering::Relaxed) {
             return "stopped".into();
@@ -173,13 +183,6 @@ fn run_inner<B: Backend>(
                 sink,
             );
         }
-        // In dry run nothing is sent, so watching (moving the mouse) must not stop the agent.
-        if let Some(at_ms) = sig.user_input_ms.filter(|_| !cfg.dry_run) {
-            agent.handle(Event::UserInput { at_ms }, sink);
-        }
-        if agent.control().owner() == Owner::Stopped {
-            return "stopped by user input".into();
-        }
         if cfg.max_steps.is_some_and(|m| steps >= m) {
             return "finished".into();
         }
@@ -188,16 +191,32 @@ fn run_inner<B: Backend>(
             Err(e) => return format!("game window: {e:#}"),
         };
         if !game.focused() {
-            if !cfg.dry_run {
-                return "game window lost focus".into();
+            if !paused {
+                paused = true;
+                agent.release_keys(sink);
             }
             update(status, |s| {
-                s.message = "paused: game window is not in front".into()
+                s.message = "paused: game window is not in front (input is not sent)".into()
             });
             if !sleep_checked(u64::from(STEP_MS), stop) {
                 return "stopped".into();
             }
             continue;
+        }
+        if paused {
+            paused = false;
+            // Ignore the click that brought the game back to the front.
+            ignore_input_until = Some(signals.now_ms() + REFOCUS_GRACE_MS);
+        }
+        // In dry run nothing is sent, so watching (moving the mouse) must not stop the agent.
+        if let Some(at_ms) = sig
+            .user_input_ms
+            .filter(|&t| !cfg.dry_run && ignore_input_until.is_none_or(|u| t > u))
+        {
+            agent.handle(Event::UserInput { at_ms }, sink);
+        }
+        if agent.control().owner() == Owner::Stopped {
+            return "stopped by user input".into();
         }
         let t0 = Instant::now();
         let raw = match game.grab(rect) {

@@ -160,32 +160,43 @@ fn f8_stops_before_any_step() {
 }
 
 #[test]
-fn focus_loss_stops_real_runs_but_pauses_dry_runs() {
-    let mut a = agent(Mode::Agent);
-    let reason = run(
-        &mut a,
-        &mut Game { focused: vec![false].into() },
-        &mut Script(vec![]),
-        &mut DryRunSink::default(),
-        &cfg(false, 10),
-        &Mutex::default(),
-        &status(),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(reason, "game window lost focus");
-
-    let mut a = agent(Mode::Agent);
-    let reason = run(
-        &mut a,
-        &mut Game { focused: vec![false, true].into() },
-        &mut Script(vec![]),
-        &mut DryRunSink::default(),
-        &cfg(true, 1),
-        &Mutex::default(),
-        &status(),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(reason, "finished");
+fn focus_loss_pauses_and_releases_keys_then_resumes() {
+    // Focused step (W held), then the game goes to the background, then back.
+    let user = Signals {
+        user_input_ms: Some(0),
+        ..Signals::default()
+    };
+    for dry_run in [false, true] {
+        let mut a = agent(Mode::Agent);
+        let mut sink = DryRunSink::default();
+        let reason = run(
+            &mut a,
+            &mut Game {
+                focused: vec![true, false, false, true].into(),
+            },
+            // Physical input while paused (using this app) and the focusing
+            // click must not count as taking over.
+            // (The first signal is drained after the countdown.)
+            &mut Script(vec![Signals::default(), Signals::default(), user, user, user]),
+            &mut sink,
+            &cfg(dry_run, 2),
+            &Mutex::default(),
+            &status(),
+            &AtomicBool::new(false),
+        );
+        assert_eq!(reason, "finished", "dry_run={dry_run}");
+        assert_eq!(a.backend().sizes.len(), 2);
+        let first_up = sink.log.iter().position(|e| *e == InputEvent::KeyUp(Key::Vk(0x57)));
+        let second_down = sink
+            .log
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| **e == InputEvent::KeyDown(Key::Vk(0x57)))
+            .nth(1)
+            .map(|(i, _)| i);
+        // W is released on focus loss, before the next step presses it again.
+        assert!(first_up.is_some() && first_up < second_down, "{:?}", sink.log);
+    }
 }
 
 #[test]

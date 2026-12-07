@@ -102,6 +102,11 @@ impl<B: Backend> Agent<B> {
         }
     }
 
+    /// Releases every held key without changing who has control (e.g. on focus loss).
+    pub fn release_keys(&mut self, sink: &mut dyn InputSink) {
+        self.release(sink, &Held::new());
+    }
+
     /// Ownership state.
     pub fn control(&self) -> &Control {
         &self.control

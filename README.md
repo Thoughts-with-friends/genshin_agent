@@ -353,8 +353,11 @@ Safety:
 
 - **Dry run** is on by default. The model runs and its actions are shown, but
   no input is sent.
-- With dry run off, the run stops when the game loses focus. In dry run it
-  only pauses.
+- When the game is not the foreground window, the run pauses: held keys are
+  released and no input is sent (Windows delivers input to the focused
+  window only). It resumes when the game is in front again, so you can use
+  this app or other windows mid-run. Input while the game is in the
+  background, and the click that brings it back, do not stop the agent.
 - **F8** stops the run from anywhere and releases every key. The app refuses
   to start if it cannot install the keyboard hook that F8 needs.
 - The run also stops on Stop, a lost game window, or any output that is not a
