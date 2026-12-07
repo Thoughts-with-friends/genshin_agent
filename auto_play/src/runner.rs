@@ -6,11 +6,13 @@
 //! queue). The loop fails closed: F8, the Stop button, a lost game window or
 //! any agent stop ends the run with every key released.
 //!
-//! When the game is not the foreground window the run pauses instead: input
-//! sent with `SendInput` would land in whatever window has focus, so held keys
-//! are released and nothing is sent until the game is in front again. Physical
-//! input while the game is in the background (using this app, other windows)
-//! and the click that brings the game back do not count as taking over.
+//! With keyboard/mouse output, the run pauses while the game is not the
+//! foreground window: `SendInput` would land in whatever window has focus, so
+//! held keys are released and nothing is sent until the game is in front
+//! again. With `background` (controller output plus background capture) it
+//! keeps playing. Keyboard/mouse input while the game is in the background
+//! (using this app, other windows) and the click that brings the game back do
+//! not count as taking over; physical controller use always does.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -98,6 +100,9 @@ pub struct RunConfig {
     pub masks: PrivacyMasks,
     /// Stop after this many steps (tests); `None` = until stopped.
     pub max_steps: Option<u64>,
+    /// Keep playing while the game is in the background (controller output
+    /// with background capture). Otherwise the run pauses until it is in front.
+    pub background: bool,
 }
 
 fn sleep_checked(ms: u64, stop: &AtomicBool) -> bool {
@@ -166,6 +171,7 @@ fn run_inner<B: Backend>(
     let started = Instant::now();
     let mut steps = 0_u64;
     let mut paused = false;
+    let mut was_focused = true;
     let mut ignore_input_until: Option<u64> = None;
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -190,7 +196,9 @@ fn run_inner<B: Backend>(
             Ok(r) => r,
             Err(e) => return format!("game window: {e:#}"),
         };
-        if !game.focused() {
+        let focused = game.focused();
+        if !focused && !cfg.background {
+            was_focused = false;
             if !paused {
                 paused = true;
                 agent.release_keys(sink);
@@ -203,16 +211,19 @@ fn run_inner<B: Backend>(
             }
             continue;
         }
-        if paused {
-            paused = false;
+        paused = false;
+        if focused && !was_focused {
             // Ignore the click that brought the game back to the front.
             ignore_input_until = Some(signals.now_ms() + REFOCUS_GRACE_MS);
         }
-        // In dry run nothing is sent, so watching (moving the mouse) must not stop the agent.
-        if let Some(at_ms) = sig
+        was_focused = focused;
+        // Keyboard/mouse input only takes over while the game is in front (in the
+        // background it is the user working elsewhere); controller use always does.
+        // In dry run nothing is sent, so watching must not stop the agent.
+        let keyboard = sig
             .user_input_ms
-            .filter(|&t| !cfg.dry_run && ignore_input_until.is_none_or(|u| t > u))
-        {
+            .filter(|&t| focused && ignore_input_until.is_none_or(|u| t > u));
+        if let Some(at_ms) = keyboard.max(sig.pad_input_ms).filter(|_| !cfg.dry_run) {
             agent.handle(Event::UserInput { at_ms }, sink);
         }
         if agent.control().owner() == Owner::Stopped {

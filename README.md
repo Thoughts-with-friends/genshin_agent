@@ -348,7 +348,9 @@ cargo run --release      # run from inside the repository so checkpoints/ is fou
 3. Choose the output:
    - **Keyboard / mouse:** `SendInput`, the game must be in front.
    - **Controller (virtual Xbox pad):** needs the
-     [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver. Keys and camera
+     [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver. Plays in the
+     background: frames come from Windows Graphics Capture, so the game can
+     sit behind other windows (not minimized) while you use the PC. Keys and camera
      moves are played on a virtual pad through `spec/controller_map.toml`
      (read backwards; set it to your in-game controller layout). Menu clicks
      and the mouse wheel have no pad equivalent and are skipped. The game
@@ -364,11 +366,17 @@ Safety:
 
 - **Dry run** is on by default. The model runs and its actions are shown, but
   no input is sent.
-- When the game is not the foreground window, the run pauses: held keys are
-  released and no input is sent (Windows delivers input to the focused
-  window only). It resumes when the game is in front again, so you can use
-  this app or other windows mid-run. Input while the game is in the
-  background, and the click that brings it back, do not stop the agent.
+- With keyboard/mouse output, the run pauses while the game is not the
+  foreground window: held keys are released and no input is sent (Windows
+  delivers keyboard and mouse input to the focused window only). It resumes
+  when the game is in front again.
+- With controller output, the run continues in the background.
+- Keyboard/mouse input while the game is in the background, and the click
+  that brings it back, never stop the agent. Using a physical controller
+  always counts as user input.
+- Check background play once with `cargo run --release --example pad_probe`
+  (another window in front): it captures the game and turns the camera and
+  walks via the virtual pad, then reports whether the game reacted.
 - **F8** stops the run from anywhere and releases every key. The app refuses
   to start if it cannot install the keyboard hook that F8 needs.
 - The run also stops on Stop, a lost game window, or any output that is not a

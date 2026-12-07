@@ -36,8 +36,10 @@ pub struct Signals {
     pub f8: bool,
     /// Number of physical F9 presses.
     pub f9: u32,
-    /// Time ([`now_ms`]) of the latest physical input, if any since the last poll.
+    /// Time ([`now_ms`]) of the latest physical keyboard/mouse input, if any since the last poll.
     pub user_input_ms: Option<u64>,
+    /// Time of physical controller use (filled by the app's pad polling, not the hooks).
+    pub pad_input_ms: Option<u64>,
 }
 
 /// Counters read by [`InputMonitor::poll`]; split out so polling is testable.
@@ -54,6 +56,7 @@ impl Cursor {
             f8: f8 != self.f8,
             f9: f9.wrapping_sub(self.f9),
             user_input_ms: (user != self.user && user != 0).then(|| user - 1),
+            pad_input_ms: None,
         };
         (self.f8, self.f9, self.user) = (f8, f9, user);
         s
@@ -221,7 +224,8 @@ mod tests {
             Signals {
                 f8: true,
                 f9: 2,
-                user_input_ms: Some(500)
+                user_input_ms: Some(500),
+                pad_input_ms: None,
             }
         );
         assert_eq!(c.advance(1, 2, 501), Signals::default());

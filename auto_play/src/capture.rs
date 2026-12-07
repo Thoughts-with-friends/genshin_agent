@@ -7,6 +7,8 @@
 
 use image::RgbImage;
 
+use crate::input::ClientRect;
+
 /// Converts a top-down 32-bit BGRA buffer to RGB; `None` if the size does not match.
 pub fn bgra_to_rgb(buf: &[u8], width: u32, height: u32) -> Option<RgbImage> {
     if buf.len() != (width as usize) * (height as usize) * 4 {
@@ -19,6 +21,26 @@ pub fn bgra_to_rgb(buf: &[u8], width: u32, height: u32) -> Option<RgbImage> {
         .flat_map(|p| [p[2], p[1], p[0]])
         .collect();
     RgbImage::from_raw(width, height, rgb)
+}
+
+/// Client area inside a captured window frame: `(x, y, width, height)` in
+/// frame pixels, clamped to the frame. `frame_origin` is the frame's top-left
+/// corner in screen pixels (DWM extended frame bounds).
+pub fn client_crop(
+    frame_origin: (i32, i32),
+    client: ClientRect,
+    frame_width: u32,
+    frame_height: u32,
+) -> (u32, u32, u32, u32) {
+    let clamp = |v: i32, max: u32| u32::try_from(v.max(0)).unwrap_or(0).min(max);
+    let x = clamp(client.left - frame_origin.0, frame_width);
+    let y = clamp(client.top - frame_origin.1, frame_height);
+    let w = clamp(client.width, frame_width - x);
+    let h = clamp(client.height, frame_height - y);
+    if w == 0 || h == 0 {
+        return (0, 0, frame_width, frame_height);
+    }
+    (x, y, w, h)
 }
 
 #[cfg(windows)]
@@ -74,6 +96,38 @@ mod win {
             // SAFETY: plain calls on a window handle; failure is reported via the return value.
             let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.0) };
             self.is_foreground()
+        }
+
+        /// Raw window handle (for Windows Graphics Capture).
+        pub fn raw(self) -> isize {
+            self.0.0 as isize
+        }
+
+        /// Window frame (DWM extended frame bounds) in screen pixels: what
+        /// Windows Graphics Capture returns for a window.
+        ///
+        /// # Errors
+        /// Fails if the window was closed.
+        pub fn frame_rect(self) -> anyhow::Result<RECT> {
+            use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+            let mut r = RECT::default();
+            // SAFETY: valid out-pointer and matching size for a RECT attribute.
+            unsafe {
+                DwmGetWindowAttribute(
+                    self.0,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    (&raw mut r).cast(),
+                    u32::try_from(std::mem::size_of::<RECT>()).unwrap_or(16),
+                )
+            }
+            .context("DwmGetWindowAttribute")?;
+            Ok(r)
+        }
+
+        /// Whether the window is minimized (nothing can be captured then).
+        pub fn minimized(self) -> bool {
+            // SAFETY: plain query on a window handle.
+            unsafe { IsIconic(self.0) }.as_bool()
         }
 
         /// Whether this window has keyboard focus.

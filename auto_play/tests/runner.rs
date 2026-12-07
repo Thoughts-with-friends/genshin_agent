@@ -83,6 +83,7 @@ fn cfg(dry_run: bool, max_steps: u64) -> RunConfig {
         image_size: [640, 360],
         masks: masks(),
         max_steps: Some(max_steps),
+        background: false,
     }
 }
 
@@ -197,6 +198,46 @@ fn focus_loss_pauses_and_releases_keys_then_resumes() {
         // W is released on focus loss, before the next step presses it again.
         assert!(first_up.is_some() && first_up < second_down, "{:?}", sink.log);
     }
+}
+
+#[test]
+fn background_mode_plays_unfocused_and_only_pads_take_over() {
+    let keyboard = Signals {
+        user_input_ms: Some(0),
+        ..Signals::default()
+    };
+    // Game in the background, user typing elsewhere: keeps playing.
+    let mut a = agent(Mode::Agent);
+    let reason = run(
+        &mut a,
+        &mut Game { focused: vec![false].into() },
+        &mut Script(vec![Signals::default(), keyboard, keyboard]),
+        &mut DryRunSink::default(),
+        &RunConfig { background: true, ..cfg(false, 2) },
+        &Mutex::default(),
+        &status(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(reason, "finished");
+    assert_eq!(a.backend().sizes.len(), 2);
+
+    // A physical controller takes over even in the background.
+    let pad = Signals {
+        pad_input_ms: Some(0),
+        ..Signals::default()
+    };
+    let mut a = agent(Mode::Agent);
+    let reason = run(
+        &mut a,
+        &mut Game { focused: vec![false].into() },
+        &mut Script(vec![Signals::default(), pad]),
+        &mut DryRunSink::default(),
+        &RunConfig { background: true, ..cfg(false, 2) },
+        &Mutex::default(),
+        &status(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(reason, "stopped by user input");
 }
 
 #[test]

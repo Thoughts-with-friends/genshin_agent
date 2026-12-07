@@ -15,3 +15,5 @@ pub mod prompt;
 pub mod runner;
 #[cfg(windows)]
 pub mod sendinput;
+#[cfg(windows)]
+pub mod wgc;

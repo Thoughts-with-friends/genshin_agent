@@ -1,4 +1,5 @@
-//! Feasibility probe for background play: can the game be captured, and does
+//! Feasibility probe for background play: can the game be captured (Windows
+//! Graphics Capture), and does
 //! it react to a virtual Xbox 360 pad (ViGEmBus), while another window is in front?
 //!
 //! It moves the camera right for 1 s and then walks forward for 2 s, so run it
@@ -15,6 +16,7 @@ fn main() -> anyhow::Result<()> {
     use anyhow::Context;
     use auto_play::capture::{GameWindow, enable_dpi_awareness};
     use auto_play::privacy::PrivacyMasks;
+    use auto_play::wgc::WindowCapture;
     use image::RgbImage;
     use vigem_client::{Client, TargetId, XGamepad, Xbox360Wired};
 
@@ -40,8 +42,9 @@ fn main() -> anyhow::Result<()> {
     let masks = PrivacyMasks::from_toml(&std::fs::read_to_string(root.join("spec/privacy_masks.toml"))?)?;
     let out = root.join("outputs/capture");
     std::fs::create_dir_all(&out)?;
+    let wgc = WindowCapture::start(win)?;
     let grab = |name: &str| -> anyhow::Result<RgbImage> {
-        let mut img = win.capture().context("PrintWindow")?;
+        let mut img = wgc.grab(win.client_rect()?).context("Windows Graphics Capture")?;
         masks.apply(&mut img);
         img.save(out.join(format!("pad_probe_{name}.png")))?;
         Ok(img)

@@ -39,6 +39,7 @@ mod app {
     use auto_play::privacy::PrivacyMasks;
     use auto_play::runner::{self, GameSource, RunConfig, SharedStatus, SignalSource, Status};
     use auto_play::sendinput::SendInputSink;
+    use auto_play::wgc::WindowCapture;
     use eframe::egui;
     use image::RgbImage;
 
@@ -106,8 +107,10 @@ mod app {
         ctx.set_fonts(fonts);
     }
 
-    /// The game window: foreground + screen copy (PrintWindow does not work on the game).
-    struct WinGame(GameWindow);
+    /// The game window. Frames come from Windows Graphics Capture (works while
+    /// covered; PrintWindow returns nothing useful for the game), or from a
+    /// screen copy if that is unavailable (then the game must be in front).
+    struct WinGame(GameWindow, Option<WindowCapture>);
 
     impl GameSource for WinGame {
         fn rect(&self) -> anyhow::Result<ClientRect> {
@@ -117,7 +120,10 @@ mod app {
             self.0.is_foreground()
         }
         fn grab(&mut self, rect: ClientRect) -> anyhow::Result<RgbImage> {
-            capture_screen(rect)
+            match &self.1 {
+                Some(wgc) => wgc.grab(rect),
+                None => capture_screen(rect),
+            }
         }
     }
 
@@ -128,7 +134,7 @@ mod app {
         fn poll(&mut self) -> Signals {
             let mut sig = self.0.lock().unwrap_or_else(PoisonError::into_inner).poll();
             if self.1.active() {
-                sig.user_input_ms = Some(hooks::now_ms());
+                sig.pad_input_ms = Some(hooks::now_ms());
             }
             sig
         }
@@ -288,6 +294,7 @@ mod app {
                 image_size: loaded.manifest.image_size,
                 masks,
                 max_steps: None,
+                background: self.output == Output::Controller,
             };
             let mut agent = Agent::new(
                 model,
@@ -313,7 +320,17 @@ mod app {
                         });
                         return agent;
                     };
-                    let mut game = WinGame(win);
+                    let wgc = match WindowCapture::start(win) {
+                        Ok(c) => Some(c),
+                        Err(e) if cfg.background => {
+                            runner::update(&status, |s| {
+                                s.message = format!("background capture unavailable: {e:#}")
+                            });
+                            return agent;
+                        }
+                        Err(_) => None, // screen copy; the game must be in front
+                    };
+                    let mut game = WinGame(win, wgc);
                     let mut ignore_slot = None;
                     let mut sink: Box<dyn InputSink> = if cfg.dry_run {
                         Box::new(DiscardSink)
@@ -445,7 +462,7 @@ mod app {
                     ui.radio_value(&mut self.output, Output::KeyboardMouse, "Keyboard / mouse");
                     ui.radio_value(&mut self.output, Output::Controller, "Controller (virtual Xbox pad)");
                     if self.output == Output::Controller {
-                        ui.label("menu clicks and the wheel are skipped");
+                        ui.label("plays in the background (not minimized); menu clicks and the wheel are skipped");
                     }
                 });
                 ui.horizontal(|ui| {
