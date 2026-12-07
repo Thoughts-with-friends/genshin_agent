@@ -163,6 +163,12 @@ impl<B: Backend> Agent<B> {
             self.history.pop_front();
             self.actions.pop_front();
         }
+        // Training windows always hold n_frames frames. Until enough have been
+        // seen, pad with the first frame and a no-op so the prompt keeps that shape.
+        while self.history.len() + 1 < self.n_frames {
+            self.history.push_back(frame.clone());
+            self.actions.push_back(NOOP_ACTION.to_string());
+        }
         self.history.push_back(frame);
         // Replaced by the executed action below; stays a no-op on any other path.
         self.actions.push_back(NOOP_ACTION.to_string());
@@ -195,7 +201,7 @@ impl<B: Backend> Agent<B> {
         };
         let action = match action::parse(&action_text) {
             Ok(a) => a,
-            Err(e) => return self.stop(format!("malformed action: {e}"), sink, &none),
+            Err(e) => return self.stop(format!("{e}: {action_text:?}"), sink, &none),
         };
         let (plan, next) = match plan_step(&self.held, &action, rect) {
             Ok(p) => p,

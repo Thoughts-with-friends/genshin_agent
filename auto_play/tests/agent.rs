@@ -5,6 +5,7 @@ use auto_play::backend::{Backend, StepRequest};
 use auto_play::control::{Control, Mode};
 use auto_play::executor::{Clock, DryRunSink};
 use auto_play::input::{ClientRect, InputEvent, Key};
+use auto_play::prompt::NOOP_ACTION;
 use image::RgbImage;
 
 struct Fake {
@@ -99,12 +100,13 @@ fn history_is_capped_at_n_frames() {
             t,
         );
     }
-    assert_eq!(a.backend().seen_frames, vec![1, 2, 2]);
-    // Each history frame carries the action executed at it, as in training.
+    assert_eq!(a.backend().seen_frames, vec![2, 2, 2]); // step 1 is padded to n_frames
+    // Each history frame carries the action executed at it, as in training;
+    // the padding frame on step 1 carries a no-op.
     let w = W_HELD.to_string();
     assert_eq!(
         a.backend().seen_actions,
-        vec![vec![], vec![w.clone()], vec![w]]
+        vec![vec![NOOP_ACTION.to_string()], vec![w.clone()], vec![w]]
     );
     assert_eq!(a.last_action(), Some(W_HELD));
 }
