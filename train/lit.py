@@ -21,6 +21,11 @@ class ActionDataModule(L.LightningDataModule):
         train_limit / val_limit: number of windows per epoch / validation pass.
         teacher_labels: JSONL from `train.distill.teacher`; None disables distillation.
         teacher_ratio: share of frames (with a valid teacher label) trained on the teacher action.
+        extra_data_dirs: more dataset roots with the same layout (e.g. exported recordings).
+        instruction_labels: stage 2 segment JSONL files (later files win), e.g. rules drafts.
+        instruction_ratio: share of labelled frames given their instruction; the rest stay autonomous.
+        thought_labels: stage 3 thought JSONL files (later files win).
+        unlabeled_keep: with thought labels, share of frames without a thought that are kept.
     """
 
     def __init__(
@@ -31,6 +36,11 @@ class ActionDataModule(L.LightningDataModule):
         val_limit: int = 200,
         teacher_labels: str | None = None,
         teacher_ratio: float = 0.0,
+        extra_data_dirs: list[str] | None = None,
+        instruction_labels: list[str] | None = None,
+        instruction_ratio: float = 0.0,
+        thought_labels: list[str] | None = None,
+        unlabeled_keep: float = 1.0,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -38,13 +48,18 @@ class ActionDataModule(L.LightningDataModule):
 
     def _loader(self, split: str, limit: int, teacher: bool) -> DataLoader:
         hp = self.hparams
+        dirs = [Path(hp.data_dir)] + [Path(d) for d in hp.extra_data_dirs or []]
         ds = ActionWindows(
-            Path(hp.data_dir),
+            dirs,
             split,
             hp.n_frames,
             limit,
             hp.teacher_labels if teacher else None,
             hp.teacher_ratio,
+            instruction_labels=hp.instruction_labels,
+            instruction_ratio=hp.instruction_ratio,
+            thought_labels=hp.thought_labels,
+            unlabeled_keep=hp.unlabeled_keep,
         )
         return DataLoader(
             ds, batch_size=None, collate_fn=lambda s: encode(self.processor, s)

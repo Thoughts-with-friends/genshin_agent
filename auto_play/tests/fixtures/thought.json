@@ -1,0 +1,5 @@
+{
+ "thought": "移動を終えた。敵が近くにいる。通常攻撃とスキルで倒す。",
+ "action": "<|action_start|>0 0 0 ; LB ; LB ; LB ; LB ;  ; <|action_end|>",
+ "target": "<|thought_start|>移動を終えた。敵が近くにいる。通常攻撃とスキルで倒す。<|thought_end|><|action_start|>0 0 0 ; LB ; LB ; LB ; LB ;  ; <|action_end|>"
+}

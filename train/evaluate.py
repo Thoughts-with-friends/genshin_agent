@@ -29,10 +29,19 @@ ROOT = Path(__file__).resolve().parents[1]
 NOOP = Action(False, 0, 0, 0, ((),) * 6)
 
 
+def action_part(text: str) -> str:
+    """The action string of a reply, dropping a leading thought (like Rust `split_output`)."""
+    s = text.find("<|action_start|>")
+    e = text.find("<|action_end|>", max(s, 0))
+    if s < 0 or e < 0:
+        return text.strip()
+    return text[s:e + len("<|action_end|>")]
+
+
 def parse_or_noop(text: str) -> tuple[Action, bool]:
     """The parsed action and whether it parsed; unparsable output is a no-op."""
     try:
-        return parse_action(text.strip()), True
+        return parse_action(action_part(text)), True
     except ValueError:
         return NOOP, False
 
@@ -144,7 +153,7 @@ def main() -> None:
                 frames = [im.resize(size) if im.size != size else im for im in w.images[-n_frames:]]
                 past = list(w.actions[-n_frames:-1]) if n_frames > 1 else []
                 msgs = to_openai_messages(build_messages(frames, past), png_data_url)
-                body = {"messages": msgs, "temperature": 0, "max_tokens": 64,
+                body = {"messages": msgs, "temperature": 0, "max_tokens": 128,
                         "chat_template_kwargs": {"enable_thinking": False}}
                 return srv.post("/v1/chat/completions", body)["choices"][0]["message"]["content"] or ""
 

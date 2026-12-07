@@ -1,0 +1,48 @@
+# Stage 2: instruction following. Continues from a stage 1 adapter with the
+# same image -> action task, plus an `Instruction:` line on labelled frames.
+# Labels: `python -m train.annotate.rules` writes rule drafts to
+# outputs/annotate/; list human-edited files after them (later files win).
+# Recorded data with an `instruction` column can be added via extra_data_dirs.
+seed_everything: 0
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-true
+  max_steps: 4000          # x8 accumulation = 32k samples (~0.5 epoch), ~6 h on a 6 GB GPU
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  val_check_interval: 2000
+  limit_val_batches: 100
+  log_every_n_steps: 10
+  enable_checkpointing: false
+  default_root_dir: outputs/train_runs
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: outputs/train_runs
+      name: stage2
+  callbacks:
+    - class_path: train.train.AdapterCheckpoint
+      init_args:
+        every_n_steps: 250
+
+model:
+  model_name: lfm3_vl
+  lora_r: 16
+  lora_alpha: 32
+  lr: 1.0e-4
+  # Stage 1 adapter to continue from (weights only; optimizer and steps start fresh).
+  # Placeholder: the 5 h dev run. Point this at the full stage 1 run once it exists.
+  resume_adapter: outputs/train_runs/dev_stage1_lfm3/version_0/final/adapter
+
+data:
+  n_frames: 2
+  train_limit: 200000
+  val_limit: 200
+  extra_data_dirs: [] # e.g. the collect root with exported recordings
+  instruction_labels:
+    - outputs/annotate/rules_instructions.jsonl
+  # Share of labelled frames that get their instruction; the rest stay
+  # autonomous so stage 1 behaviour is not forgotten (design section 7, step 6).
+  instruction_ratio: 0.7

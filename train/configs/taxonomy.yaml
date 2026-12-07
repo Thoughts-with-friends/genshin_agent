@@ -1,0 +1,68 @@
+# Segment categories for rule-based draft labels (train/annotate/rules.py).
+# A simplified start for the paper's three-level taxonomy; edit freely.
+#
+# Each frame gets one tag from its own action; a sliding window then picks the
+# segment category (highest weighted share), and short runs are merged into
+# their neighbour. `instructions` become the stage 2 `Instruction:` text
+# (Japanese and English, picked per frame at training time). `thought` parts
+# draft the stage 3 three-part first-person thought at category changes:
+# "<previous done>. <situation>. <plan>." They are drafts to be replaced by
+# human-written thoughts, as in the paper.
+
+window: 25      # frames (5 s at 5 Hz) used to pick a frame's category
+min_len: 25     # shorter runs are merged into the previous segment
+idle_share: 0.2 # below this share of active frames the window is idle
+
+categories:
+  menu:
+    weight: 1.0
+    instructions:
+      ja: [メニューを操作して, 画面のメニューで必要な操作をして, メニュー画面を進めて]
+      en: [Use the menu, Work through the on-screen menu, Navigate the menu screen]
+    thought:
+      done: メニュー操作を終えた
+      situation: メニュー画面が開いている
+      plan: カーソルで項目を選んで進める
+  dialogue:
+    weight: 1.5   # cursor visible and F / Space pressed: advancing a conversation
+    instructions:
+      ja: [会話を進めて, ストーリーの会話を読み進めて, 会話を最後まで進めて]
+      en: [Advance the dialogue, Read through the story dialogue, Go through the conversation]
+    thought:
+      done: 会話を終えた
+      situation: 会話が続いている
+      plan: FかSpaceで会話を進める
+  combat:
+    weight: 1.5
+    instructions:
+      ja: [近くの敵と戦って, 敵を倒して, スキルと攻撃で敵を片付けて]
+      en: [Fight the nearby enemies, Defeat the enemies, Clear the enemies with skills and attacks]
+    thought:
+      done: 戦闘を終えた
+      situation: 敵が近くにいる
+      plan: 通常攻撃とスキルで倒す
+  interact:
+    weight: 1.2
+    instructions:
+      ja: [近くのものを調べて, アイテムを拾ったり話しかけたりして, 会話やアイテム回収を進めて]
+      en: [Interact with what is nearby, Pick up items or talk to people, Advance the dialogue and collect items]
+    thought:
+      done: 調べものを終えた
+      situation: 調べられるものが近くにある
+      plan: Fで話しかけるか拾う
+  explore:
+    weight: 1.0
+    instructions:
+      ja: [マップを探索して進んで, 目的地に向かって移動して, 周りを探索して]
+      en: [Explore the map, Head toward the destination, Look around the area]
+    thought:
+      done: 移動を終えた
+      situation: 周りに敵はいない
+      plan: 前に進んで探索する
+  idle:
+    weight: 0.0
+    instructions: {ja: [], en: []}   # no instruction: autonomous frames
+    thought:
+      done: 待機を終えた
+      situation: 今は動く必要がない
+      plan: 少し様子を見る

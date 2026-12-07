@@ -10,6 +10,16 @@ same message sequence.
 from PIL import Image
 
 SYSTEM = "Predict the next game input. Reply with only the action string."
+THOUGHT_START, THOUGHT_END = "<|thought_start|>", "<|thought_end|>"
+
+
+def format_target(action: str, thought: str | None = None) -> str:
+    """Assistant reply: an optional thought, then the action (stage 3, paper 6.1).
+
+    The Rust agent splits it back with `split_output`; the golden file
+    `auto_play/tests/fixtures/thought.json` pins the layout.
+    """
+    return f"{THOUGHT_START}{thought}{THOUGHT_END}{action}" if thought else action
 
 
 def build_messages(

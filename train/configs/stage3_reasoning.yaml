@@ -1,0 +1,50 @@
+# Stage 3: hybrid thinking. Keyframes with a thought are trained on
+# "<|thought_start|>...<|thought_end|><|action_start|>...<|action_end|>";
+# a small share of other frames stays action-only, so the model thinks only
+# when the situation changes (paper section 6.1).
+# The rule thoughts in outputs/annotate/rules_thoughts.jsonl are drafts; the
+# paper uses human-written thoughts. List edited files after them (later wins).
+seed_everything: 0
+
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-true
+  max_steps: 600           # x8 = 4800 samples (~2.5 passes over ~1.9k kept frames), ~1 h
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  val_check_interval: 200
+  limit_val_batches: 100
+  log_every_n_steps: 10
+  enable_checkpointing: false
+  default_root_dir: outputs/train_runs
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: outputs/train_runs
+      name: stage3
+  callbacks:
+    - class_path: train.train.AdapterCheckpoint
+      init_args:
+        every_n_steps: 100
+
+model:
+  model_name: lfm3_vl
+  lora_r: 16
+  lora_alpha: 32
+  lr: 1.0e-4
+  # Stage 2 adapter to continue from. Run stage 2 first.
+  resume_adapter: outputs/train_runs/stage2/version_0/final/adapter
+
+data:
+  n_frames: 2
+  train_limit: 200000
+  val_limit: 200
+  extra_data_dirs: []
+  instruction_labels:
+    - outputs/annotate/rules_instructions.jsonl
+  instruction_ratio: 0.7
+  thought_labels:
+    - outputs/annotate/rules_thoughts.jsonl
+  # Frames without a thought kept (~1.4k of ~69k), so about 30% of samples think.
+  unlabeled_keep: 0.02
