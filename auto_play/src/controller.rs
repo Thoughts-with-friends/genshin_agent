@@ -11,6 +11,17 @@ use serde::Deserialize;
 use crate::action::{Action, MAX_KEYS, N_CHUNKS};
 use crate::input::key_from_name;
 
+/// A pad control an action key can be mapped to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadTarget {
+    /// A digital button.
+    Button(PadButton),
+    /// Left trigger (pulled fully).
+    LeftTrigger,
+    /// Right trigger (pulled fully).
+    RightTrigger,
+}
+
 /// Digital gamepad buttons (XInput layout).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PadButton {
@@ -172,6 +183,27 @@ impl ControllerMap {
             rt,
             sticks: raw.sticks,
         })
+    }
+
+    /// Pad control that produces each mapped action key (the table read backwards).
+    pub fn key_targets(&self) -> Vec<(String, PadTarget)> {
+        let mut out: Vec<(String, PadTarget)> = self
+            .buttons
+            .iter()
+            .map(|(b, k)| (k.clone(), PadTarget::Button(*b)))
+            .collect();
+        out.extend(self.lt.iter().map(|k| (k.clone(), PadTarget::LeftTrigger)));
+        out.extend(self.rt.iter().map(|k| (k.clone(), PadTarget::RightTrigger)));
+        out
+    }
+
+    /// Camera delta per 33 ms chunk at full right-stick deflection, and whether Y is inverted.
+    pub const fn look_scale(&self) -> (f32, f32, bool) {
+        (
+            self.sticks.look_dx_per_chunk,
+            self.sticks.look_dy_per_chunk,
+            self.sticks.invert_y,
+        )
     }
 
     /// Keys held during one 33 ms chunk: movement first, then buttons, at most four.

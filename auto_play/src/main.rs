@@ -31,9 +31,11 @@ mod app {
     use auto_play::backend::{Backend, ModelManifest};
     use auto_play::capture::{GameWindow, capture_screen, enable_dpi_awareness};
     use auto_play::control::{Control, Mode, Owner};
+    use auto_play::controller::ControllerMap;
     use auto_play::executor::InputSink;
     use auto_play::hooks::{self, InputMonitor, Signals};
     use auto_play::input::{ClientRect, InputEvent};
+    use auto_play::pad::{PhysicalPads, VirtualPadSink};
     use auto_play::privacy::PrivacyMasks;
     use auto_play::runner::{self, GameSource, RunConfig, SharedStatus, SignalSource, Status};
     use auto_play::sendinput::SendInputSink;
@@ -119,11 +121,16 @@ mod app {
         }
     }
 
-    struct HookSignals(Arc<Mutex<InputMonitor>>);
+    /// Keyboard/mouse hooks plus physical controllers (any pad use is user input).
+    struct HookSignals(Arc<Mutex<InputMonitor>>, PhysicalPads);
 
     impl SignalSource for HookSignals {
         fn poll(&mut self) -> Signals {
-            self.0.lock().unwrap_or_else(PoisonError::into_inner).poll()
+            let mut sig = self.0.lock().unwrap_or_else(PoisonError::into_inner).poll();
+            if self.1.active() {
+                sig.user_input_ms = Some(hooks::now_ms());
+            }
+            sig
         }
         fn now_ms(&self) -> u64 {
             hooks::now_ms()
@@ -137,6 +144,15 @@ mod app {
         fn send(&mut self, _event: InputEvent) -> anyhow::Result<()> {
             Ok(())
         }
+    }
+
+    /// How the agent's actions reach the game.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Output {
+        /// SendInput keyboard and mouse.
+        KeyboardMouse,
+        /// Virtual Xbox 360 pad (ViGEmBus).
+        Controller,
     }
 
     struct Loaded {
@@ -153,6 +169,7 @@ mod app {
         loading: Option<(String, JoinHandle<anyhow::Result<LlamaServer>>)>,
         window_title: String,
         dry_run: bool,
+        output: Output,
         mode: Mode,
         idle_resume_ms: u64,
         instruction: Arc<Mutex<String>>,
@@ -178,6 +195,7 @@ mod app {
                 loading: None,
                 window_title: "原神".into(),
                 dry_run: true,
+                output: Output::KeyboardMouse,
                 mode: Mode::Agent,
                 idle_resume_ms: 1500,
                 instruction: Arc::default(),
@@ -254,6 +272,15 @@ mod app {
             GameWindow::find(&self.window_title)
                 .with_context(|| format!("window {:?} not found", self.window_title))?;
             let title = self.window_title.clone();
+            let pad_map = if self.output == Output::Controller && !self.dry_run {
+                let path = self.root.join("spec/controller_map.toml");
+                Some(ControllerMap::from_toml(
+                    &std::fs::read_to_string(&path)
+                        .with_context(|| format!("controller map {}", path.display()))?,
+                )?)
+            } else {
+                None
+            };
             let model = loaded.model.take().context("model busy")?;
             let cfg = RunConfig {
                 dry_run: self.dry_run,
@@ -280,7 +307,6 @@ mod app {
             );
             self.worker = Some(std::thread::Builder::new().name("runner".into()).spawn(
                 move || {
-                    let mut signals = HookSignals(monitor);
                     let Some(win) = GameWindow::find(&title) else {
                         runner::update(&status, |s| {
                             s.message = format!("window {title:?} not found")
@@ -288,11 +314,24 @@ mod app {
                         return agent;
                     };
                     let mut game = WinGame(win);
+                    let mut ignore_slot = None;
                     let mut sink: Box<dyn InputSink> = if cfg.dry_run {
                         Box::new(DiscardSink)
+                    } else if let Some(map) = pad_map {
+                        match VirtualPadSink::new(&map) {
+                            Ok(pad) => {
+                                ignore_slot = pad.slot();
+                                Box::new(pad)
+                            }
+                            Err(e) => {
+                                runner::update(&status, |s| s.message = format!("{e:#}"));
+                                return agent;
+                            }
+                        }
                     } else {
                         Box::new(SendInputSink)
                     };
+                    let mut signals = HookSignals(monitor, PhysicalPads { ignore_slot });
                     runner::run(
                         &mut agent,
                         &mut game,
@@ -402,6 +441,14 @@ mod app {
                     ui.checkbox(&mut self.dry_run, "Dry run (no input sent)");
                 });
                 ui.horizontal(|ui| {
+                    ui.label("Output:");
+                    ui.radio_value(&mut self.output, Output::KeyboardMouse, "Keyboard / mouse");
+                    ui.radio_value(&mut self.output, Output::Controller, "Controller (virtual Xbox pad)");
+                    if self.output == Output::Controller {
+                        ui.label("menu clicks and the wheel are skipped");
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.label("Mode:");
                     ui.radio_value(&mut self.mode, Mode::Agent, "Agent");
                     ui.radio_value(&mut self.mode, Mode::Manual, "Manual");
@@ -413,7 +460,10 @@ mod app {
                 });
             });
             if !self.dry_run {
-                ui.colored_label(egui::Color32::LIGHT_RED, "Real input: the agent will press keys and move the mouse. Automated input may violate the game's Terms of Service.");
+                ui.colored_label(egui::Color32::LIGHT_RED, match self.output {
+                    Output::KeyboardMouse => "Real input: the agent will press keys and move the mouse. Automated input may violate the game's Terms of Service.",
+                    Output::Controller => "Real input: the agent will drive a virtual controller. Automated input may violate the game's Terms of Service.",
+                });
             }
             ui.horizontal(|ui| {
                 ui.label("Prompt:");

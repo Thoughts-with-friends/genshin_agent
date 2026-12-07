@@ -9,6 +9,7 @@ pub mod executor;
 pub mod frame;
 pub mod hooks;
 pub mod input;
+pub mod pad;
 pub mod privacy;
 pub mod prompt;
 pub mod runner;

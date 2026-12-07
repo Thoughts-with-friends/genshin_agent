@@ -345,9 +345,20 @@ cargo run --release      # run from inside the repository so checkpoints/ is fou
    - **Manual:** you play and the model is not called.
    - **Copilot:** the model plays until you touch the keyboard or mouse. It
      takes over again after the idle time. F9 hands control over explicitly.
-3. Optionally type a prompt. Leave it empty for autonomous play. The prompt
+3. Choose the output:
+   - **Keyboard / mouse:** `SendInput`, the game must be in front.
+   - **Controller (virtual Xbox pad):** needs the
+     [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver. Keys and camera
+     moves are played on a virtual pad through `spec/controller_map.toml`
+     (read backwards; set it to your in-game controller layout). Menu clicks
+     and the mouse wheel have no pad equivalent and are skipped. The game
+     shows controller button icons in this mode, unlike the keyboard
+     training data.
+   - In Copilot (and Agent) mode, using a physical controller counts as user
+     input, like the keyboard and mouse. The agent's own virtual pad is ignored.
+4. Optionally type a prompt. Leave it empty for autonomous play. The prompt
    can be changed while running.
-4. Press **Start** and click the game window within the 5 s countdown.
+5. Press **Start** and click the game window within the 5 s countdown.
 
 Safety:
 
